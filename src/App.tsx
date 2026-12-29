@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AudioLines, Bell, ChevronDown, Hash, Headphones, LogOut, Plus,
-  Search, Send, Shield, Users, Volume2, X, MessageCircle, UserPlus, UserCheck, Paperclip, Link2, Phone, Video, Mic, MicOff, Sparkles, Camera
+  Search, Send, Shield, Users, Volume2, X, MessageCircle, UserPlus, UserCheck, Paperclip, Link2, Phone, Video, Mic, MicOff, Sparkles, Camera, RefreshCw, LayoutDashboard, MessagesSquare, Megaphone
 } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import type { Session } from "@supabase/supabase-js";
@@ -974,19 +974,19 @@ export default function App() {
       {showOwnerPanel && isPlatformOwner && <div className="modal-shade owner-shade" onMouseDown={event=>{if(event.target===event.currentTarget)setShowOwnerPanel(false);}}>
         <div className="nova-modal owner-dashboard-modal">
           <button className="modal-close" onClick={()=>setShowOwnerPanel(false)}><X size={19}/></button>
-          <div className="owner-dashboard-head"><div className="modal-mark"><Shield size={22}/></div><div><div className="modal-kicker">NOVA CONTROL CENTER</div><h2>Панель владельца</h2><p>{user?.email} · полный доступ</p></div><button className="owner-refresh" onClick={()=>void loadOwnerDashboard()} title="Обновить"><icon name="refresh-cw" size={17}/></button></div>
+          <div className="owner-dashboard-head"><div className="modal-mark"><Shield size={22}/></div><div><div className="modal-kicker">NOVA CONTROL CENTER</div><h2>Панель владельца</h2><p>{user?.email} · полный доступ</p></div><button className="owner-refresh" onClick={()=>void loadOwnerDashboard()} title="Обновить"><RefreshCw size={17}/></button></div>
           <div className="owner-tabs">
-            {([{id:"overview",label:"Обзор",icon:"layout-dashboard"},{id:"users",label:"Пользователи",icon:"users"},{id:"servers",label:"Сообщества",icon:"messages-square"},{id:"announcements",label:"Объявления",icon:"megaphone"},{id:"settings",label:"Система",icon:"settings"}] as const).map(tab=><button key={tab.id} className={ownerTab===tab.id?"owner-tab active":"owner-tab"} onClick={()=>setOwnerTab(tab.id)}><icon name={tab.icon} size={15}/>{tab.label}</button>)}
+            {([{id:"overview",label:"Обзор",icon:"layout-dashboard"},{id:"users",label:"Пользователи",icon:"users"},{id:"servers",label:"Сообщества",icon:"messages-square"},{id:"announcements",label:"Объявления",icon:"megaphone"},{id:"settings",label:"Система",icon:"settings"}] as const).map(tab=><button key={tab.id} className={ownerTab===tab.id?"owner-tab active":"owner-tab"} onClick={()=>setOwnerTab(tab.id)}>{tab.id==="overview"?<LayoutDashboard size={15}/>:tab.id==="users"?<Users size={15}/>:tab.id==="servers"?<MessagesSquare size={15}/>:tab.id==="announcements"?<Megaphone size={15}/>:<Settings size={15}/>}{tab.label}</button>)}
           </div>
           <div className="owner-dashboard-content">
             {ownerLoading && <div className="owner-loading"><span className="owner-spinner"/> Обновляем данные NOVA…</div>}
             {ownerTab==="overview" && <>
               <div className="owner-welcome"><small>ПАНЕЛЬ УПРАВЛЕНИЯ</small><h3>Всё под контролем.</h3><p>Основные показатели платформы в одном месте.</p></div>
               <div className="owner-stat-grid">
-                {[{key:"users",label:"Пользователи",icon:"users"},{key:"servers",label:"Сообщества",icon:"messages-square"},{key:"channels",label:"Каналы",icon:"hash"},{key:"messages",label:"Сообщения",icon:"message-circle"},{key:"voice_channels",label:"Голосовые",icon:"headphones"},{key:"announcements",label:"Объявления",icon:"megaphone"}].map(item=><div className="owner-stat-card" key={item.key}><span><icon name={item.icon} size={17}/></span><b>{(ownerStats[item.key] ?? 0).toLocaleString("ru-RU")}</b><small>{item.label}</small></div>)}
+                {[{key:"users",label:"Пользователи",icon:"users"},{key:"servers",label:"Сообщества",icon:"messages-square"},{key:"channels",label:"Каналы",icon:"hash"},{key:"messages",label:"Сообщения",icon:"message-circle"},{key:"voice_channels",label:"Голосовые",icon:"headphones"},{key:"announcements",label:"Объявления",icon:"megaphone"}].map(item=><div className="owner-stat-card" key={item.key}><span>{item.key==="users"?<Users size={17}/>:item.key==="servers"?<MessagesSquare size={17}/>:item.key==="channels"?<Hash size={17}/>:item.key==="messages"?<MessageCircle size={17}/>:item.key==="voice_channels"?<Headphones size={17}/>:<Megaphone size={17}/>}</span><b>{(ownerStats[item.key] ?? 0).toLocaleString("ru-RU")}</b><small>{item.label}</small></div>)}
               </div>
               <div className="owner-info-row"><span>Владелец</span><b>{user?.email}</b></div><div className="owner-info-row"><span>Проверка доступа</span><b className="owner-ok">Защищённая роль подтверждена</b></div>
-              <button className="owner-action-wide" onClick={()=>setOwnerTab("announcements")}><icon name="megaphone" size={16}/> Опубликовать новость <span>→</span></button>
+              <button className="owner-action-wide" onClick={()=>setOwnerTab("announcements")}><Megaphone size={16}/> Опубликовать новость <span>→</span></button>
             </>}
             {ownerTab==="users" && <>
               <div className="owner-section-heading"><h3>Пользователи</h3><span>{ownerUsers.length} последних профилей</span></div>
