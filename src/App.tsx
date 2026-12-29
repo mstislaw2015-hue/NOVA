@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AudioLines, Bell, ChevronDown, Hash, Headphones, LogOut, Plus,
-  Search, Send, Settings, Shield, Users, Volume2, X, MessageCircle, UserPlus, UserCheck, Paperclip, Link2, Phone, Video, Mic, MicOff, ScreenShare, VolumeX, Sparkles, Camera, RefreshCw, LayoutDashboard, MessagesSquare, Megaphone
+  Search, Send, Settings, Shield, Users, Volume2, X, MessageCircle, UserPlus, UserCheck, Paperclip, Link2, Phone, Video, Mic, MicOff, ScreenShare, VolumeX, Sparkles, Camera, RefreshCw, LayoutDashboard, MessagesSquare, Megaphone, BadgeCheck
 } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import type { Session } from "@supabase/supabase-js";
@@ -11,7 +11,7 @@ type ChannelRow = { id: string; server_id: string; name: string; channel_type: "
 type MessageRow = { id: string; channel_id: string; sender_id: string; content: string; created_at: string; edited_at: string | null };
 type MessageView = MessageRow & { author: string };
 type DirectMessageRow = { id: string; sender_id: string; recipient_id: string; content: string; created_at: string; read_at: string | null };
-type ProfileRow = { id: string; username: string; display_name: string | null; avatar_url?: string | null; status?: string | null; profile_frame?: string | null };
+type ProfileRow = { id: string; username: string; display_name: string | null; avatar_url?: string | null; status?: string | null; profile_frame?: string | null; is_verified?: boolean };\ntype VerificationRequest = { id:string; user_id:string; email:string; message:string; status:"pending"|"approved"|"rejected"; created_at:string };
 type VoicePresence = { user_id: string; name: string; avatar_url?: string | null; frame?: string | null; muted?: boolean };
 type VoiceRemote = { userId: string; stream: MediaStream };
 
@@ -73,6 +73,9 @@ export default function App() {
   const [showProfile, setShowProfile] = useState(false);
   const [profileNameDraft, setProfileNameDraft] = useState("");
   const [profileFrameDraft, setProfileFrameDraft] = useState("aurora");
+  const [verificationMessage, setVerificationMessage] = useState("");
+  const [verificationRequest, setVerificationRequest] = useState<VerificationRequest|null>(null);
+  const [verificationBusy, setVerificationBusy] = useState(false);
   const [onlineProfiles, setOnlineProfiles] = useState<VoicePresence[]>([]);
   const [showHome, setShowHome] = useState(true);
   const [voiceParticipants, setVoiceParticipants] = useState<VoicePresence[]>([]);
@@ -89,7 +92,7 @@ export default function App() {
   useEffect(() => {
     if (!user) { setMyProfile(null); return; }
     let cancelled = false;
-    void supabase.from("profiles").select("id,username,display_name,avatar_url,status,profile_frame").eq("id", user.id).maybeSingle()
+    void supabase.from("profiles").select("id,username,display_name,avatar_url,status,profile_frame,is_verified").eq("id", user.id).maybeSingle()
       .then(({ data, error }) => {
         if (cancelled) return;
         if (error) { console.warn("Профиль NOVA:", error.message); return; }
@@ -122,11 +125,12 @@ export default function App() {
   }, [user?.id, myProfile?.display_name, myProfile?.avatar_url, myProfile?.profile_frame]);
   const [isPlatformOwner, setIsPlatformOwner] = useState(false);
   const [showOwnerPanel, setShowOwnerPanel] = useState(false);
-  const [ownerTab, setOwnerTab] = useState<"overview"|"users"|"servers"|"announcements"|"settings">("overview");
+  const [ownerTab, setOwnerTab] = useState<"overview"|"users"|"servers"|"verification"|"announcements"|"settings">("overview");
   const [ownerStats, setOwnerStats] = useState<Record<string, number>>({});
   const [ownerUsers, setOwnerUsers] = useState<ProfileRow[]>([]);
   const [ownerServers, setOwnerServers] = useState<ServerRow[]>([]);
   const [ownerAnnouncements, setOwnerAnnouncements] = useState<{id:string;title:string;body:string;is_published:boolean;created_at:string}[]>([]);
+  const [ownerVerificationRequests, setOwnerVerificationRequests] = useState<VerificationRequest[]>([]);
   const [ownerSearch, setOwnerSearch] = useState("");
   const [announcementTitle, setAnnouncementTitle] = useState("");
   const [announcementBody, setAnnouncementBody] = useState("");
@@ -153,7 +157,7 @@ export default function App() {
     setOwnerLoading(true);
     const [stats, users, communities, announcements] = await Promise.all([
       supabase.rpc("get_nova_owner_stats"),
-      supabase.from("profiles").select("id,username,display_name,avatar_url,status,created_at").order("created_at", { ascending: false }).limit(100),
+      supabase.from("profiles").select("id,username,display_name,avatar_url,status,profile_frame,is_verified,created_at").order("created_at", { ascending: false }).limit(100),
       supabase.from("servers").select("id,name,description,owner_id,created_at").order("created_at", { ascending: false }).limit(100),
       supabase.from("platform_announcements").select("id,title,body,is_published,created_at").order("created_at", { ascending: false }).limit(30)
     ]);
@@ -171,6 +175,38 @@ export default function App() {
   useEffect(() => {
     if (showOwnerPanel && isPlatformOwner) void loadOwnerDashboard();
   }, [showOwnerPanel, isPlatformOwner, loadOwnerDashboard]);
+
+
+  useEffect(() => {
+    if (!user) { setVerificationRequest(null); return; }
+    void supabase.from("verification_requests").select("id,user_id,email,message,status,created_at")
+      .eq("user_id", user.id).order("created_at", {ascending:false}).limit(1).maybeSingle()
+      .then(({data}) => setVerificationRequest((data || null) as VerificationRequest|null));
+  }, [user?.id]);
+
+  async function submitVerificationRequest(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user || !user.email || !verificationMessage.trim()) return;
+    setVerificationBusy(true);
+    const {data,error}=await supabase.from("verification_requests").insert({
+      user_id:user.id,email:user.email,message:verificationMessage.trim()
+    }).select("id,user_id,email,message,status,created_at").single();
+    setVerificationBusy(false);
+    if(error){setNotice(error.code==="23505"?"У тебя уже есть заявка на проверке.":"Не удалось отправить заявку: "+error.message);return;}
+    setVerificationRequest(data as VerificationRequest);
+    setVerificationMessage("");
+    setNotice("Заявка на подтверждение аккаунта отправлена владельцу NOVA.");
+  }
+
+  async function reviewVerificationRequest(request: VerificationRequest, approve: boolean) {
+    if(!isPlatformOwner)return;
+    setOwnerBusy(true);
+    const {error}=await supabase.rpc("review_verification_request",{p_request_id:request.id,p_approve:approve});
+    setOwnerBusy(false);
+    if(error){setNotice("Не удалось обработать заявку: "+error.message);return;}
+    setNotice(approve?"Аккаунт подтверждён. Галочка выдана.":"Заявка отклонена.");
+    await loadOwnerDashboard();
+  }
 
   async function publishOwnerAnnouncement(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1066,6 +1102,9 @@ export default function App() {
         <label className="photo-upload-label"><Camera size={16}/> Загрузить своё фото<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={event => { void uploadProfilePhoto(event.target.files?.[0]); event.currentTarget.value = ""; }}/></label>
         <div className="frame-picker-title">ВЫБЕРИ РАМКУ</div>
         <div className="frame-picker">{[{id:"aurora",name:"Аврора"},{id:"neon",name:"Неон"},{id:"gold",name:"Золото"},{id:"prism",name:"Призма"},{id:"ruby",name:"Рубин"}].map(frame => <button type="button" key={frame.id} className={profileFrameDraft===frame.id?"frame-option selected":"frame-option"} onClick={()=>setProfileFrameDraft(frame.id)}><span className={"frame-swatch frame-"+frame.id}/>{frame.name}</button>)}</div>
+        <div className="verification-profile-box">
+          {myProfile?.is_verified ? <div className="verification-approved"><BadgeCheck size={18}/> Аккаунт подтверждён</div> : verificationRequest ? <div className={"verification-pending "+verificationRequest.status}><b>{verificationRequest.status==="pending"?"Заявка рассматривается":verificationRequest.status==="rejected"?"Заявка отклонена":"Статус аккаунта обновлён."}</b><small>{verificationRequest.status==="pending"?"Владелец NOVA проверит твою заявку.":"Можно отправить новую заявку позже."}</small></div> : <form onSubmit={submitVerificationRequest} className="verification-request-form"><b><BadgeCheck size={17}/> Получить галочку подтверждения</b><p>Напиши, почему аккаунт должен получить отметку. Владелец NOVA рассмотрит заявку вручную.</p><textarea rows={3} maxLength={1000} minLength={10} value={verificationMessage} onChange={event=>setVerificationMessage(event.target.value)} placeholder="Здравствуйте! Это мой аккаунт NOVA. Хочу подтвердить его, потому что…"/><button className="modal-primary" disabled={verificationBusy||verificationMessage.trim().length<10}>{verificationBusy?"Отправляем…":"Отправить заявку"}</button></form>}
+        </div>
         <button className="modal-primary" onClick={() => void saveProfile()}>Сохранить профиль <span>→</span></button>
       </div></div>}
       {showOwnerPanel && isPlatformOwner && <div className="modal-shade owner-shade" onMouseDown={event=>{if(event.target===event.currentTarget)setShowOwnerPanel(false);}}>
@@ -1073,7 +1112,7 @@ export default function App() {
           <button className="modal-close" onClick={()=>setShowOwnerPanel(false)}><X size={19}/></button>
           <div className="owner-dashboard-head"><div className="modal-mark"><Shield size={22}/></div><div><div className="modal-kicker">NOVA CONTROL CENTER</div><h2>Панель владельца</h2><p>{user?.email} · полный доступ</p></div><button className="owner-refresh" onClick={()=>void loadOwnerDashboard()} title="Обновить"><RefreshCw size={17}/></button></div>
           <div className="owner-tabs">
-            {([{id:"overview",label:"Обзор",icon:"layout-dashboard"},{id:"users",label:"Пользователи",icon:"users"},{id:"servers",label:"Сообщества",icon:"messages-square"},{id:"announcements",label:"Объявления",icon:"megaphone"},{id:"settings",label:"Система",icon:"settings"}] as const).map(tab=><button key={tab.id} className={ownerTab===tab.id?"owner-tab active":"owner-tab"} onClick={()=>setOwnerTab(tab.id)}>{tab.id==="overview"?<LayoutDashboard size={15}/>:tab.id==="users"?<Users size={15}/>:tab.id==="servers"?<MessagesSquare size={15}/>:tab.id==="announcements"?<Megaphone size={15}/>:<Settings size={15}/>}{tab.label}</button>)}
+            {([{id:"overview",label:"Обзор",icon:"layout-dashboard"},{id:"users",label:"Пользователи",icon:"users"},{id:"servers",label:"Сообщества",icon:"messages-square"},{id:"verification",label:"Галочки",icon:"badge-check"},{id:"announcements",label:"Объявления",icon:"megaphone"},{id:"settings",label:"Система",icon:"settings"}] as const).map(tab=><button key={tab.id} className={ownerTab===tab.id?"owner-tab active":"owner-tab"} onClick={()=>setOwnerTab(tab.id)}>{tab.id==="overview"?<LayoutDashboard size={15}/>:tab.id==="users"?<Users size={15}/>:tab.id==="servers"?<MessagesSquare size={15}/>:tab.id==="verification"?<BadgeCheck size={15}/>:tab.id==="announcements"?<Megaphone size={15}/>:<Settings size={15}/>}{tab.label}</button>)}
           </div>
           <div className="owner-dashboard-content">
             {ownerLoading && <div className="owner-loading"><span className="owner-spinner"/> Обновляем данные NOVA…</div>}
@@ -1088,11 +1127,20 @@ export default function App() {
             {ownerTab==="users" && <>
               <div className="owner-section-heading"><h3>Пользователи</h3><span>{ownerUsers.length} последних профилей</span></div>
               <input className="owner-search" value={ownerSearch} onChange={event=>setOwnerSearch(event.target.value)} placeholder="Поиск по имени или username…"/>
-              <div className="owner-list">{ownerUsers.filter(p=>(p.display_name||"").toLowerCase().includes(ownerSearch.toLowerCase())||(p.username||"").toLowerCase().includes(ownerSearch.toLowerCase())).map(p=><div className="owner-list-row" key={p.id}><ProfileAvatar profile={p} label={p.display_name||p.username}/><span><b>{p.display_name||p.username}</b><small>@{p.username} · {p.id.slice(0,8)}…</small></span><em className={p.status==="online"?"owner-status online":"owner-status"}>{p.status||"offline"}</em></div>)}</div>
+              <div className="owner-list">{ownerUsers.filter(p=>(p.display_name||"").toLowerCase().includes(ownerSearch.toLowerCase())||(p.username||"").toLowerCase().includes(ownerSearch.toLowerCase())).map(p=><div className="owner-list-row" key={p.id}><ProfileAvatar profile={p} label={p.display_name||p.username}/><span><b>{p.display_name||p.username} {p.is_verified&&<BadgeCheck className="verified-inline" size={14}/>}</b><small>@{p.username} · {p.id.slice(0,8)}…</small></span><em className={p.status==="online"?"owner-status online":"owner-status"}>{p.status||"offline"}</em></div>)}</div>
             </>}
             {ownerTab==="servers" && <>
               <div className="owner-section-heading"><h3>Сообщества</h3><span>{ownerServers.length} последних</span></div>
               <div className="owner-list">{ownerServers.map(item=><div className="owner-list-row" key={item.id}><span className="owner-server-mark">{item.name.slice(0,1).toUpperCase()}</span><span><b>{item.name}</b><small>{item.description||"Без описания"} · ID {item.id.slice(0,8)}…</small></span><em>Сообщество</em></div>)}</div>
+            </>}
+            {ownerTab==="verification" && <>
+              <div className="owner-section-heading"><h3>Заявки на подтверждение</h3><span>{ownerVerificationRequests.filter(r=>r.status==="pending").length} ожидают проверки</span></div>
+              <div className="owner-list">{ownerVerificationRequests.map(request=><div className="owner-verification-card" key={request.id}>
+                <div className="owner-verification-top"><span className="owner-verified-avatar"><BadgeCheck size={18}/></span><div><b>{request.email}</b><small>{new Date(request.created_at).toLocaleString("ru-RU")} · ID {request.user_id.slice(0,8)}…</small></div><em className={"verification-state "+request.status}>{request.status==="pending"?"Ожидает":request.status==="approved"?"Выдана":"Отклонена"}</em></div>
+                <p>{request.message}</p>
+                {request.status==="pending" && <div className="owner-verification-actions"><button disabled={ownerBusy} onClick={()=>void reviewVerificationRequest(request,true)}><BadgeCheck size={15}/> Подтвердить</button><button disabled={ownerBusy} onClick={()=>void reviewVerificationRequest(request,false)}>Отклонить</button></div>}
+              </div>)}
+              {!ownerVerificationRequests.length && <div className="voice-empty">Заявок пока нет.</div>}</div>
             </>}
             {ownerTab==="announcements" && <>
               <div className="owner-section-heading"><h3>Объявления платформы</h3><span>Публикации для всех</span></div>
