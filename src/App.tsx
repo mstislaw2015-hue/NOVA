@@ -935,7 +935,27 @@ export default function App() {
             </form>
           </>
         ) : channel?.channel_type === "voice" ? (
-          <div className="voice-placeholder"><div className="voice-art"><AudioLines size={38}/></div><h2>{channel.name}</h2><p>Голосовой транспорт WebRTC ещё не подключён.</p><button onClick={() => setNotice("Голосовые комнаты будут добавлены отдельным этапом.")}><Headphones size={17}/> Голосовой чат скоро</button></div>
+          <div className="voice-placeholder voice-room">
+            <div className="voice-art"><AudioLines size={38}/></div>
+            <div className="voice-room-kicker">NOVA VOICE ROOM</div>
+            <h2>{channel.name}</h2>
+            <p>{voiceJoined ? "Ты подключён к голосовой комнате." : "Подключись, чтобы поговорить с участниками сообщества."}</p>
+            <div className="voice-participants">
+              {voiceParticipants.map(person=><div className="voice-person" key={person.user_id}>
+                <div className={person.user_id===user?.id?"voice-person-avatar self":"voice-person-avatar"}>{person.avatar_url?<img src={person.avatar_url} alt=""/>:(person.name||"U").slice(0,1).toUpperCase()}</div>
+                <b>{person.name}{person.user_id===user?.id?" (ты)":""}</b>
+                <span>{person.muted?<MicOff size={15}/>:<Mic size={15}/>}</span>
+              </div>)}
+              {!voiceParticipants.length && <div className="voice-empty">Пока никого нет. Стань первым участником!</div>}
+            </div>
+            <div className="voice-controls">
+              {!voiceJoined ? <button className="voice-join" disabled={!user} onClick={()=>void joinVoiceRoom()}><Headphones size={17}/> Подключиться</button> : <>
+                <button className={voiceMuted?"voice-control muted":"voice-control"} onClick={()=>void toggleVoiceMute()}>{voiceMuted?<MicOff size={18}/>:<Mic size={18}/>} {voiceMuted?"Включить микрофон":"Выключить микрофон"}</button>
+                <button className="voice-leave" onClick={()=>void leaveVoiceRoom()}><Phone size={17}/> Выйти</button>
+              </>}
+            </div>
+            <div className="voice-audio-streams">{voiceRemoteStreams.map(item=><audio key={item.userId} autoPlay playsInline ref={element=>{if(element && element.srcObject!==item.stream) element.srcObject=item.stream;}} />)}</div>
+          </div>
         ) : (
           <>
             <div className="messages-scroll">
