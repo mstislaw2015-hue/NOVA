@@ -137,7 +137,7 @@ export default function App() {
       }
     });
     return () => { void lobby.untrack(); void supabase.removeChannel(lobby); };
-  }, [user?.id, myProfile?.display_name, myProfile?.avatar_url, myProfile?.profile_frame]);
+  }, [user?.id, myProfile?.display_name, myProfile?.avatar_url, myProfile?.profile_frame, myProfile?.is_verified]);
   const [isPlatformOwner, setIsPlatformOwner] = useState(false);
   const [showOwnerPanel, setShowOwnerPanel] = useState(false);
   const [ownerTab, setOwnerTab] = useState<"overview"|"users"|"servers"|"verification"|"announcements"|"settings">("overview");
@@ -1185,7 +1185,7 @@ export default function App() {
             <div className="voice-participants">
               {voiceParticipants.map(person=><div className="voice-person" key={person.user_id}>
                 <div className={person.user_id===user?.id?"voice-person-avatar self":"voice-person-avatar"}>{person.avatar_url?<img src={person.avatar_url} alt=""/>:(person.name||"U").slice(0,1).toUpperCase()}</div>
-                <b>{person.name}{person.verified&&<BadgeCheck className="verified-inline" size={13}/ >}{person.user_id===user?.id?" (ты)":""}</b>
+                <b>{person.name}{person.verified&&<BadgeCheck className="verified-inline" size={13}/>}{person.user_id===user?.id?" (ты)":""}</b>
                 <span>{person.muted?<MicOff size={15}/>:<Mic size={15}/>}</span>
               </div>)}
               {!voiceParticipants.length && <div className="voice-empty">Пока никого нет. Стань первым участником!</div>}
