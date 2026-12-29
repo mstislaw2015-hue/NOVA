@@ -175,7 +175,7 @@ export default function App() {
       setDmSearchResults([]);
       return;
     }
-    const term = dmSearch.trim().replace(/[%_,()]/g, " ").slice(0, 40);
+    const term = dmSearch.trim().replace(/[^a-zA-Zа-яА-ЯёЁ0-9 _-]/g, " ").slice(0, 40);
     if (!term) { setDmSearchResults([]); return; }
     let cancelled = false;
     const searchProfiles = async () => {
