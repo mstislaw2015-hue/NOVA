@@ -28,6 +28,15 @@ jobs:
         run: npm install
       - name: Build
         run: npm run build
+      - name: Verify production entry
+        run: |
+          test -f dist/index.html
+          if grep -q 'src/main.tsx' dist/index.html; then
+            echo 'ERROR: dist/index.html still references src/main.tsx'
+            exit 1
+          fi
+          echo 'Production entry:'
+          grep -oE 'src="[^"]+\.js"' dist/index.html
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
