@@ -518,7 +518,7 @@ export default function App() {
     return ()=>{void stopCall(false);void supabase.removeChannel(ch);callChannelRef.current=null;};
   },[user?.id,selectedDmUserId,callTopic]);
 
-  useEffect(()=>{if(localVideoRef.current && localStreamRef.current)localVideoRef.current.srcObject=localStreamRef.current;if(remoteVideoRef.current && remoteStream)remoteVideoRef.current.srcObject=remoteStream;},[callActive,remoteStream]);
+  useEffect(()=>{if(localVideoRef.current && localStreamRef.current)localVideoRef.current.srcObject=screenStreamRef.current||localStreamRef.current;if(remoteVideoRef.current && remoteStream)remoteVideoRef.current.srcObject=remoteStream;if(remoteAudioRef.current && remoteStream)remoteAudioRef.current.srcObject=remoteStream;},[callActive,remoteStream,callMode]);
 
   async function makePeer(mode:"audio"|"video") {
     const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:mode==="video"});
@@ -528,7 +528,7 @@ export default function App() {
     stream.getTracks().forEach(track=>pc.addTrack(track,stream));
     pc.ontrack=event=>setRemoteStream(event.streams[0]);
     pc.onicecandidate=event=>{if(event.candidate)void sendCallSignal("ice",{from:user?.id,candidate:event.candidate.toJSON()});};
-    setCallMode(mode);setCallActive(true);setCallStatus("Соединяем…");
+    setCallMode(mode);setCallCameraOn(mode==="video");setCallMicMuted(false);setCallSpeakerMuted(false);setCallActive(true);setCallStatus("Соединяем…");
     return pc;
   }
   async function startCall(mode:"audio"|"video") {
@@ -1053,7 +1053,6 @@ export default function App() {
             <button className={callSharingScreen?"call-control active":"call-control"} onClick={()=>void toggleCallScreenShare()} title="Демонстрация экрана"><ScreenShare size={18}/><span>{callSharingScreen?"Остановить экран":"Экран"}</span></button>
             <button className={callSpeakerMuted?"call-control active":"call-control"} onClick={()=>setCallSpeakerMuted(value=>!value)} title="Отключить звук собеседника">{callSpeakerMuted?<VolumeX size={18}/>:<Volume2 size={18}/>}<span>{callSpeakerMuted?"Звук выкл.":"Звук"}</span></button>
           </div>
-          {remoteAudioRef.current && <audio autoPlay ref={element=>{remoteAudioRef.current=element;if(element)element.srcObject=remoteStream;}} muted={callSpeakerMuted}/>}
         </div>}
         <footer className="connection-notice"><span className="notice-dot"/>{notice}<span className="preview-tag">NOVA · CLOUD</span></footer>
       </section>
