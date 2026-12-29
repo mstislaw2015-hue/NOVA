@@ -490,9 +490,11 @@ export default function App() {
         <section className="dm-sidebar-section">
           <div className="channel-group-title"><span>ЛИЧНЫЕ СООБЩЕНИЯ</span><MessageCircle size={14}/></div>
           {user && <div className="dm-search"><Search size={14}/><input value={dmSearch} onChange={event => setDmSearch(event.target.value)} placeholder="Найти пользователя"/></div>}
-          {dmSearchResults.map(profile => <button key={profile.id} className={selectedDmUserId === profile.id ? "dm-contact selected" : "dm-contact"} onClick={() => {setSelectedDmUserId(profile.id);setSelectedChannelId("");setMobileMenu(false);}}>
+          {dmSearchResults.map(profile => <div className="dm-search-result" key={profile.id}><button className="dm-contact" onClick={() => {setSelectedDmUserId(profile.id);setSelectedChannelId("");setMobileMenu(false);}}>
             <span className="dm-avatar">{(profile.display_name || profile.username || "U").slice(0,1).toUpperCase()}</span><span className="dm-contact-name">{profile.display_name || profile.username}</span>
-          </button>)}
+          </button><button className="friend-add" title="Добавить в друзья" onClick={()=>void addFriend(profile)}><UserPlus size={14}/></button></div>)}
+          {friendRequests.map(request => <div className="friend-request" key={request.id}><span>{request.profile?.display_name || request.profile?.username || "Заявка в друзья"}</span><button onClick={()=>void acceptFriend(request.id)} title="Принять"><UserCheck size={14}/></button></div>)}
+          {friendRows.map(profile => <button key={"friend-"+profile.id} className="dm-contact" onClick={()=>{setSelectedDmUserId(profile.id);setSelectedChannelId("");}}><span className="dm-avatar">{(profile.display_name||profile.username).slice(0,1).toUpperCase()}</span><span className="dm-contact-name">{profile.display_name||profile.username} · друг</span></button>)}
           {dmContacts.map(profile => <button key={profile.id} className={selectedDmUserId === profile.id ? "dm-contact selected" : "dm-contact"} onClick={() => {setSelectedDmUserId(profile.id);setSelectedChannelId("");setMobileMenu(false);}}>
             <span className="dm-avatar">{(profile.display_name || profile.username || "U").slice(0,1).toUpperCase()}</span><span className="dm-contact-name">{profile.display_name || profile.username}</span>
           </button>)}
@@ -509,7 +511,7 @@ export default function App() {
         <header className="chat-topbar">
           <button className="mobile-menu-button" onClick={() => setMobileMenu(value => !value)}><Users size={19}/></button>
           <div className="chat-channel-title">{selectedDmUserId ? <MessageCircle size={19}/> : channel?.channel_type === "voice" ? <Volume2 size={19}/> : <Hash size={19}/>}<b>{selectedDmUserId ? (selectedDmProfile?.display_name || selectedDmProfile?.username || "Личные сообщения") : (channel?.name ?? "Выбери канал")}</b><span className="topbar-separator"/><span className="channel-topic">{selectedDmUserId ? "Личная переписка · только участники могут читать сообщения" : (channel?.topic || "Пространство для общения в NOVA")}</span></div>
-          <div className="chat-top-actions"><button title="Участники" onClick={() => setNotice("Участники сервера появятся в отдельной панели.")}><Users size={18}/></button><button title="Уведомления" onClick={() => setNotice("Уведомления будут добавлены следующим этапом.")}><Bell size={18}/></button></div>
+          <div className="chat-top-actions"><button title="Пригласить на сервер" onClick={()=>void createInvite()}><Link2 size={18}/></button><button title="Вступить по приглашению" onClick={()=>{setInviteUrl("");setInviteModal(true);}}><UserPlus size={18}/></button><button title="Участники" onClick={() => setNotice("Участники сервера появятся в отдельной панели.")}><Users size={18}/></button><button title="Уведомления" onClick={() => setNotice("Уведомления будут добавлены следующим этапом.")}><Bell size={18}/></button></div>
         </header>
         {selectedDmUserId && user ? (
           <>
@@ -521,6 +523,7 @@ export default function App() {
               </article>)}
             </div>
             <form className="composer" onSubmit={sendDirectMessage}>
+              <label className="attach-button" title="Прикрепить файл"><Paperclip size={18}/><input type="file" hidden onChange={event=>{void uploadAttachment(event.target.files?.[0]);event.currentTarget.value="";}} /></label>
               <input value={dmDraft} onChange={event => setDmDraft(event.target.value)} placeholder={"Написать "+(selectedDmProfile?.display_name || selectedDmProfile?.username || "пользователю")+"…"} maxLength={4000}/>
               <button className="send-button" type="submit" disabled={!dmDraft.trim() || dmBusy} title="Отправить"><Send size={17}/></button>
             </form>
@@ -540,7 +543,7 @@ export default function App() {
               {loadingWorkspace && <p className="muted">Загружаем серверы…</p>}
             </div>
             <form className="composer" onSubmit={sendMessage}>
-              <button type="button" title="Вложения пока не подключены" onClick={() => setNotice("Загрузка файлов будет добавлена через Supabase Storage.")}><Plus size={20}/></button>
+              <label className="attach-button" title="Прикрепить файл"><Paperclip size={18}/><input type="file" hidden disabled={!channel || channel.channel_type!=="text"} onChange={event=>{void uploadAttachment(event.target.files?.[0]);event.currentTarget.value="";}} /></label>
               <input value={draft} onChange={event => setDraft(event.target.value)} placeholder={user && channel ? "Написать в #" + channel.name : "Сначала войди в NOVA"} disabled={!user || !channel || channel.channel_type !== "text"}/>
               <button className="send-button" type="submit" disabled={!user || !channel || channel.channel_type !== "text" || !draft.trim()} title="Отправить"><Send size={17}/></button>
             </form>
@@ -549,6 +552,8 @@ export default function App() {
         <footer className="connection-notice"><span className="notice-dot"/>{notice}<span className="preview-tag">NOVA · CLOUD</span></footer>
       </section>
 
+
+      {inviteModal && <div className="modal-shade" onMouseDown={event=>{if(event.target===event.currentTarget)setInviteModal(false);}}><div className="nova-modal"><button className="modal-close" onClick={()=>setInviteModal(false)}><X size={19}/></button><div className="modal-mark"><Link2 size={22}/></div><h2>Приглашение в NOVA</h2><p>Создай ссылку для текущего сервера или вставь приглашение, чтобы присоединиться.</p>{inviteUrl ? <><input readOnly value={inviteUrl}/><button className="modal-primary" onClick={()=>{void navigator.clipboard.writeText(inviteUrl);setNotice("Ссылка скопирована.");}}>Скопировать ссылку</button></> : <><form onSubmit={joinInvite}><label>Ссылка или код приглашения<input value={inviteToken} onChange={e=>setInviteToken(e.target.value)} placeholder="Вставь ссылку или код"/></label><button className="modal-primary" type="submit" disabled={!inviteToken.trim()}>Присоединиться</button></form><button className="modal-primary" onClick={()=>void createInvite()} disabled={!server}>Создать ссылку текущего сервера</button></>}</div></div>}
       {showCreate && <div className="modal-shade" onMouseDown={event => {if (event.target === event.currentTarget) setShowCreate(false);}}><form className="nova-modal" onSubmit={createServer}>
         <button type="button" className="modal-close" onClick={() => setShowCreate(false)}><X size={19}/></button><div className="modal-mark"><Plus size={23}/></div><h2>Создать сервер</h2><p>Сервер сохранится в облаке и будет доступен после входа в аккаунт.</p>
         <label>Название сервера<input value={newServerName} onChange={event => setNewServerName(event.target.value)} placeholder="Например, Моя команда" maxLength={80}/></label>
