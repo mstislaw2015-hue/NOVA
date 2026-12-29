@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AudioLines, Bell, ChevronDown, Hash, Headphones, LogOut, Plus,
-  Search, Send, Settings, Shield, Users, Volume2, X, MessageCircle, UserPlus, UserCheck, Paperclip, Link2
+  Search, Send, Settings, Shield, Users, Volume2, X, MessageCircle, UserPlus, UserCheck, Paperclip, Link2, Phone, Video
 } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import type { Session } from "@supabase/supabase-js";
@@ -47,6 +47,16 @@ export default function App() {
   const [inviteModal, setInviteModal] = useState(false);
   const [inviteUrl, setInviteUrl] = useState("");
   const [inviteToken, setInviteToken] = useState("");
+  const [callIncoming, setCallIncoming] = useState<{from:string; mode:"audio"|"video"; offer:RTCSessionDescriptionInit}|null>(null);
+  const [callActive, setCallActive] = useState(false);
+  const [callMode, setCallMode] = useState<"audio"|"video">("audio");
+  const [callStatus, setCallStatus] = useState("");
+  const [remoteStream, setRemoteStream] = useState<MediaStream|null>(null);
+  const pcRef = useRef<RTCPeerConnection|null>(null);
+  const localStreamRef = useRef<MediaStream|null>(null);
+  const callChannelRef = useRef<any>(null);
+  const localVideoRef = useRef<HTMLVideoElement|null>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement|null>(null);
 
   const user = session?.user ?? null;
   const server = servers.find(item => item.id === selectedServerId) ?? servers[0];
@@ -255,6 +265,63 @@ export default function App() {
       const {error:sendError}=await supabase.from("messages").insert({channel_id:channel.id,sender_id:user.id,content});
       if(sendError)setNotice("Не удалось отправить файл: "+sendError.message);else await loadMessages(channel.id);
     }
+  }
+
+
+  const callTopic = user && selectedDmUserId ? "nova-call:"+[user.id,selectedDmUserId].sort().join(":") : "";
+  const sendCallSignal = async (event:string,payload:any) => {
+    if (callChannelRef.current) await callChannelRef.current.send({type:"broadcast",event,payload});
+  };
+  const stopCall = async (notify=true) => {
+    if (notify) await sendCallSignal("hangup",{from:user?.id});
+    pcRef.current?.close(); pcRef.current=null;
+    localStreamRef.current?.getTracks().forEach(track=>track.stop());localStreamRef.current=null;
+    setRemoteStream(null);setCallActive(false);setCallIncoming(null);setCallStatus("");
+  };
+  useEffect(()=>{
+    if (!user || !selectedDmUserId || !callTopic) return;
+    const ch=supabase.channel(callTopic,{config:{private:true}})
+      .on("broadcast",{event:"offer"},({payload}:any)=>{if(payload?.from!==user.id)setCallIncoming({from:payload.from,mode:payload.mode==="video"?"video":"audio",offer:payload.offer});})
+      .on("broadcast",{event:"answer"},async({payload}:any)=>{if(payload?.from!==user.id && pcRef.current && payload.answer)await pcRef.current.setRemoteDescription(payload.answer);})
+      .on("broadcast",{event:"ice"},async({payload}:any)=>{if(payload?.from!==user.id && pcRef.current && payload.candidate){try{await pcRef.current.addIceCandidate(payload.candidate);}catch{}}})
+      .on("broadcast",{event:"hangup"},({payload}:any)=>{if(payload?.from!==user.id)void stopCall(false);});
+    callChannelRef.current=ch;
+    ch.subscribe();
+    return ()=>{void stopCall(false);void supabase.removeChannel(ch);callChannelRef.current=null;};
+  },[user?.id,selectedDmUserId,callTopic]);
+
+  useEffect(()=>{if(localVideoRef.current && localStreamRef.current)localVideoRef.current.srcObject=localStreamRef.current;if(remoteVideoRef.current && remoteStream)remoteVideoRef.current.srcObject=remoteStream;},[callActive,remoteStream]);
+
+  async function makePeer(mode:"audio"|"video") {
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:mode==="video"});
+    localStreamRef.current=stream;
+    const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}]});
+    pcRef.current=pc;
+    stream.getTracks().forEach(track=>pc.addTrack(track,stream));
+    pc.ontrack=event=>setRemoteStream(event.streams[0]);
+    pc.onicecandidate=event=>{if(event.candidate)void sendCallSignal("ice",{from:user?.id,candidate:event.candidate.toJSON()});};
+    setCallMode(mode);setCallActive(true);setCallStatus("Соединяем…");
+    return pc;
+  }
+  async function startCall(mode:"audio"|"video") {
+    if(!user || !selectedDmUserId || !callChannelRef.current){setNotice("Открой личный чат и дождись подключения.");return;}
+    try{
+      const pc=await makePeer(mode);
+      const offer=await pc.createOffer();await pc.setLocalDescription(offer);
+      await sendCallSignal("offer",{from:user.id,mode,offer});
+      setCallStatus(mode==="video"?"Видеозвонок · ожидаем ответ":"Аудиозвонок · ожидаем ответ");
+    }catch(error:any){setNotice("Не удалось начать звонок: "+(error?.message||"проверь доступ к микрофону/камере"));await stopCall(false);}
+  }
+  async function acceptCall() {
+    if(!callIncoming || !user)return;
+    try{
+      const incoming=callIncoming;
+      const pc=await makePeer(incoming.mode);
+      await pc.setRemoteDescription(incoming.offer);
+      const answer=await pc.createAnswer();await pc.setLocalDescription(answer);
+      await sendCallSignal("answer",{from:user.id,answer});
+      setCallIncoming(null);setCallStatus(incoming.mode==="video"?"Видеозвонок активен":"Аудиозвонок активен");
+    }catch(error:any){setNotice("Не удалось принять звонок: "+(error?.message||"ошибка устройства"));await stopCall(false);}
   }
 
   const selectedDmProfile = [...dmContacts, ...dmSearchResults].find(profile => profile.id === selectedDmUserId);
@@ -511,7 +578,7 @@ export default function App() {
         <header className="chat-topbar">
           <button className="mobile-menu-button" onClick={() => setMobileMenu(value => !value)}><Users size={19}/></button>
           <div className="chat-channel-title">{selectedDmUserId ? <MessageCircle size={19}/> : channel?.channel_type === "voice" ? <Volume2 size={19}/> : <Hash size={19}/>}<b>{selectedDmUserId ? (selectedDmProfile?.display_name || selectedDmProfile?.username || "Личные сообщения") : (channel?.name ?? "Выбери канал")}</b><span className="topbar-separator"/><span className="channel-topic">{selectedDmUserId ? "Личная переписка · только участники могут читать сообщения" : (channel?.topic || "Пространство для общения в NOVA")}</span></div>
-          <div className="chat-top-actions"><button title="Пригласить на сервер" onClick={()=>void createInvite()}><Link2 size={18}/></button><button title="Вступить по приглашению" onClick={()=>{setInviteUrl("");setInviteModal(true);}}><UserPlus size={18}/></button><button title="Участники" onClick={() => setNotice("Участники сервера появятся в отдельной панели.")}><Users size={18}/></button><button title="Уведомления" onClick={() => setNotice("Уведомления будут добавлены следующим этапом.")}><Bell size={18}/></button></div>
+          <div className="chat-top-actions">{selectedDmUserId && <><button title="Аудиозвонок" onClick={()=>void startCall("audio")}><Phone size={18}/></button><button title="Видеозвонок" onClick={()=>void startCall("video")}><Video size={18}/></button></>}<button title="Пригласить на сервер" onClick={()=>void createInvite()}><Link2 size={18}/></button><button title="Вступить по приглашению" onClick={()=>{setInviteUrl("");setInviteModal(true);}}><UserPlus size={18}/></button><button title="Участники" onClick={() => setNotice("Участники сервера появятся в отдельной панели.")}><Users size={18}/></button><button title="Уведомления" onClick={() => setNotice("Уведомления будут добавлены следующим этапом.")}><Bell size={18}/></button></div>
         </header>
         {selectedDmUserId && user ? (
           <>
@@ -549,6 +616,8 @@ export default function App() {
             </form>
           </>
         )}
+        {callIncoming && <div className="call-overlay"><div className="call-card"><div className="modal-mark">{callIncoming.mode==="video"?<Video/>:<Phone/>}</div><h2>Входящий {callIncoming.mode==="video"?"видеозвонок":"аудиозвонок"}</h2><p>{selectedDmProfile?.display_name||selectedDmProfile?.username||"Пользователь"} звонит тебе.</p><button className="modal-primary" onClick={()=>void acceptCall()}>Принять звонок</button><button className="call-decline" onClick={()=>{setCallIncoming(null);void sendCallSignal("hangup",{from:user?.id});}}>Отклонить</button></div></div>}
+        {callActive && <div className="call-stage"><div className="call-stage-head"><span>{callStatus||"Звонок NOVA"}</span><button onClick={()=>void stopCall()}>Завершить</button></div><div className="call-videos">{callMode==="video" && <video ref={remoteVideoRef} autoPlay playsInline/>}<video ref={localVideoRef} autoPlay playsInline muted/></div></div>}
         <footer className="connection-notice"><span className="notice-dot"/>{notice}<span className="preview-tag">NOVA · CLOUD</span></footer>
       </section>
 
