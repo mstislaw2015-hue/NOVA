@@ -347,7 +347,7 @@ export default function App() {
         <div className="rail-divider" />
         {servers.map(item => <button key={item.id} title={item.name}
           className={server?.id === item.id ? "server-icon active" : "server-icon"}
-          onClick={() => { setSelectedServerId(item.id); setSelectedChannelId(channels.find(c => c.server_id === item.id)?.id ?? ""); setMobileMenu(false); }}>
+          onClick={() => { setSelectedDmUserId(""); setSelectedServerId(item.id); setSelectedChannelId(channels.find(c => c.server_id === item.id)?.id ?? ""); setMobileMenu(false); }}>
           {item.name.slice(0, 1).toUpperCase()}
         </button>)}
         {user && <button className="server-add" title="Создать сервер" onClick={() => setShowCreate(true)}><Plus size={20}/></button>}
@@ -364,7 +364,7 @@ export default function App() {
           <div className="channel-group-title">ТЕКСТОВЫЕ КАНАЛЫ</div>
           {textChannels.filter(item => item.name.toLowerCase().includes(search.toLowerCase())).map(item =>
             <button key={item.id} className={channel?.id === item.id ? "channel-item chosen" : "channel-item"}
-              onClick={() => { setSelectedChannelId(item.id); setMobileMenu(false); }}>
+              onClick={() => { setSelectedDmUserId(""); setSelectedChannelId(item.id); setMobileMenu(false); }}>
               <Hash size={17}/><span>{item.name}</span>
             </button>
           )}
