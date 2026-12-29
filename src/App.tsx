@@ -1,180 +1,313 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AudioLines, Bell, ChevronDown, Compass, Hash, Headphones, Inbox,
-  MessageCircle, Mic, Plus, Search, Send, Settings, Shield, Sparkles,
-  Users, Video, Volume2, Waves, X
+  AudioLines, Bell, ChevronDown, Hash, Headphones, LogOut, Plus,
+  Search, Send, Settings, Shield, Users, Volume2, X
 } from "lucide-react";
+import { supabase } from "./lib/supabase";
+import type { Session } from "@supabase/supabase-js";
 
-type Channel = { id: string; name: string; kind: "text" | "voice" };
-type Server = { id: string; name: string; icon: string; channels: Channel[] };
-type Message = { id: number; author: string; initials: string; time: string; body: string; mine?: boolean };
-
-const initialServers: Server[] = [
-  { id: "nova", name: "NOVA HQ", icon: "N", channels: [
-    { id: "welcome", name: "welcome", kind: "text" },
-    { id: "general", name: "общение", kind: "text" },
-    { id: "ideas", name: "идеи-и-предложения", kind: "text" },
-    { id: "voice", name: "Главная комната", kind: "voice" },
-  ]},
-  { id: "games", name: "Игры", icon: "G", channels: [
-    { id: "lobby", name: "игровой-чат", kind: "text" },
-    { id: "party", name: "Пати", kind: "voice" },
-  ]},
-];
-
-const seedMessages: Record<string, Message[]> = {
-  welcome: [
-    { id: 1, author: "NOVA Team", initials: "N", time: "Сегодня, 10:24", body: "Добро пожаловать в NOVA! Это пространство для друзей, сообществ и общих идей." },
-    { id: 2, author: "NOVA Team", initials: "N", time: "Сегодня, 10:25", body: "Выбери канал слева и напиши первое сообщение. Сейчас это демонстрационный интерфейс: сообщения пока хранятся только в памяти страницы." },
-  ],
-  general: [
-    { id: 3, author: "Alex", initials: "A", time: "Сегодня, 11:02", body: "Всем привет! Рады видеть вас в NOVA 👋" },
-    { id: 4, author: "Mira", initials: "M", time: "Сегодня, 11:05", body: "Нравится тёмная тема и оформление!" },
-  ],
-  ideas: [{ id: 5, author: "NOVA Team", initials: "N", time: "Сегодня, 09:40", body: "Делитесь идеями для будущих функций NOVA." }],
-  lobby: [{ id: 6, author: "PlayerOne", initials: "P", time: "Сегодня, 12:10", body: "Кто-нибудь хочет собрать команду?" }],
-};
+type ServerRow = { id: string; name: string; description: string; owner_id: string };
+type ChannelRow = { id: string; server_id: string; name: string; channel_type: "text" | "voice"; topic: string };
+type MessageRow = { id: string; channel_id: string; sender_id: string; content: string; created_at: string; edited_at: string | null };
+type MessageView = MessageRow & { author: string };
 
 export default function App() {
-  const [servers, setServers] = useState(initialServers);
-  const [serverId, setServerId] = useState("nova");
-  const [channelId, setChannelId] = useState("welcome");
-  const [messages, setMessages] = useState(seedMessages);
-  const [draft, setDraft] = useState("");
-  const [notice, setNotice] = useState("Демонстрационный режим · сообщения не синхронизируются между устройствами");
-  const [showAuth, setShowAuth] = useState(false);
+  const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register">("register");
+  const [showAuth, setShowAuth] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [servers, setServers] = useState<ServerRow[]>([]);
+  const [channels, setChannels] = useState<ChannelRow[]>([]);
+  const [selectedServerId, setSelectedServerId] = useState("");
+  const [selectedChannelId, setSelectedChannelId] = useState("");
+  const [messages, setMessages] = useState<MessageView[]>([]);
+  const [draft, setDraft] = useState("");
+  const [notice, setNotice] = useState("Подключаем NOVA…");
+  const [loadingWorkspace, setLoadingWorkspace] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [newServerName, setNewServerName] = useState("");
-  const [search, setSearch] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [search, setSearch] = useState("");
 
-  const server = servers.find(s => s.id === serverId) ?? servers[0];
-  const channel = server.channels.find(c => c.id === channelId) ?? server.channels[0];
-  const activeMessages = useMemo(() => messages[channelId] ?? [], [messages, channelId]);
+  const user = session?.user ?? null;
+  const server = servers.find(item => item.id === selectedServerId) ?? servers[0];
+  const serverChannels = useMemo(
+    () => channels.filter(item => item.server_id === server?.id),
+    [channels, server?.id]
+  );
+  const channel = serverChannels.find(item => item.id === selectedChannelId) ?? serverChannels[0];
+  const textChannels = serverChannels.filter(item => item.channel_type === "text");
+  const voiceChannels = serverChannels.filter(item => item.channel_type === "voice");
 
-  function selectServer(id: string) {
-    const next = servers.find(s => s.id === id);
-    if (!next) return;
-    setServerId(id);
-    setChannelId(next.channels[0]?.id ?? "");
-    setMobileMenu(false);
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      setAuthReady(true);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      setAuthReady(true);
+    });
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  const loadWorkspace = useCallback(async () => {
+    if (!user) {
+      setServers([]);
+      setChannels([]);
+      setMessages([]);
+      return;
+    }
+    setLoadingWorkspace(true);
+    const { data: memberships, error: memberError } = await supabase
+      .from("server_members").select("server_id").eq("user_id", user.id);
+    if (memberError) {
+      setNotice("Не удалось загрузить серверы: " + memberError.message);
+      setLoadingWorkspace(false);
+      return;
+    }
+    const ids = (memberships ?? []).map(item => item.server_id as string);
+    if (ids.length === 0) {
+      setServers([]);
+      setChannels([]);
+      setSelectedServerId("");
+      setSelectedChannelId("");
+      setNotice("Аккаунт готов. Создай первый сервер NOVA.");
+      setLoadingWorkspace(false);
+      return;
+    }
+    const [{ data: serverRows, error: serverError }, { data: channelRows, error: channelError }] = await Promise.all([
+      supabase.from("servers").select("id,name,description,owner_id").in("id", ids).order("created_at"),
+      supabase.from("channels").select("id,server_id,name,channel_type,topic").in("server_id", ids).order("position")
+    ]);
+    if (serverError || channelError) {
+      setNotice("Ошибка загрузки: " + (serverError?.message ?? channelError?.message));
+      setLoadingWorkspace(false);
+      return;
+    }
+    const nextServers = (serverRows ?? []) as ServerRow[];
+    const nextChannels = (channelRows ?? []) as ChannelRow[];
+    setServers(nextServers);
+    setChannels(nextChannels);
+    setSelectedServerId(current => nextServers.some(item => item.id === current) ? current : (nextServers[0]?.id ?? ""));
+    setSelectedChannelId(current => nextChannels.some(item => item.id === current) ? current : (nextChannels[0]?.id ?? ""));
+    setNotice("NOVA подключена · облачная синхронизация включена");
+    setLoadingWorkspace(false);
+  }, [user]);
+
+  useEffect(() => { void loadWorkspace(); }, [loadWorkspace]);
+
+  const loadMessages = useCallback(async (channelId: string) => {
+    if (!user || !channelId) {
+      setMessages([]);
+      return;
+    }
+    const { data, error } = await supabase.from("messages")
+      .select("id,channel_id,sender_id,content,created_at,edited_at")
+      .eq("channel_id", channelId).order("created_at", { ascending: true }).limit(100);
+    if (error) {
+      setNotice("Не удалось загрузить сообщения: " + error.message);
+      return;
+    }
+    const rows = (data ?? []) as MessageRow[];
+    const senderIds = [...new Set(rows.map(row => row.sender_id))];
+    const { data: profiles } = senderIds.length
+      ? await supabase.from("profiles").select("id,username,display_name").in("id", senderIds)
+      : { data: [] as { id: string; username: string; display_name: string }[] };
+    const names = new Map((profiles ?? []).map(profile => [profile.id, profile.display_name || profile.username]));
+    setMessages(rows.map(row => ({
+      ...row,
+      author: row.sender_id === user.id ? "Ты" : (names.get(row.sender_id) ?? "Пользователь")
+    })));
+  }, [user]);
+
+  useEffect(() => {
+    if (!channel || channel.channel_type !== "text" || !user) {
+      setMessages([]);
+      return;
+    }
+    void loadMessages(channel.id);
+    const subscription = supabase.channel("nova-messages-" + channel.id)
+      .on("postgres_changes", {
+        event: "INSERT", schema: "public", table: "messages",
+        filter: "channel_id=eq." + channel.id
+      }, () => { void loadMessages(channel.id); })
+      .subscribe();
+    return () => { void supabase.removeChannel(subscription); };
+  }, [channel?.id, channel?.channel_type, loadMessages, user]);
+
+  async function submitAuth(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAuthBusy(true);
+    const result = authMode === "register"
+      ? await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: { data: { display_name: displayName.trim() || "Новый пользователь" } }
+        })
+      : await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    setAuthBusy(false);
+    if (result.error) {
+      setNotice("Ошибка авторизации: " + result.error.message);
+      return;
+    }
+    if (authMode === "register" && !result.data.session) {
+      setNotice("Проверь почту и подтверди регистрацию, затем войди в NOVA.");
+      setAuthMode("login");
+      return;
+    }
+    setShowAuth(false);
+    setPassword("");
+    setNotice(authMode === "register" ? "Аккаунт NOVA создан." : "Ты вошёл в NOVA.");
   }
 
-  function sendMessage() {
-    const body = draft.trim();
-    if (!body || !channel || channel.kind !== "text") return;
-    const next: Message = {
-      id: Date.now(), author: "Ты", initials: "Я",
-      time: new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }),
-      body, mine: true,
-    };
-    setMessages(old => ({ ...old, [channelId]: [...(old[channelId] ?? []), next] }));
-    setDraft("");
-    setNotice("Сообщение добавлено в локальный предпросмотр. Для общей переписки подключим сервер.");
-  }
-
-  function createServer() {
-    const name = newServerName.trim();
-    if (!name) return;
-    const id = "server-" + Date.now();
-    const created: Server = { id, name, icon: name.slice(0, 1).toUpperCase(), channels: [
-      { id: id + "-general", name: "общий", kind: "text" },
-      { id: id + "-voice", name: "Голосовая", kind: "voice" },
-    ]};
-    setServers(old => [...old, created]);
-    setServerId(id);
-    setChannelId(created.channels[0].id);
+  async function createServer(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user || !newServerName.trim()) return;
+    setNotice("Создаём сервер…");
+    const id = crypto.randomUUID();
+    const { error: serverError } = await supabase.from("servers").insert({
+      id, name: newServerName.trim(), owner_id: user.id
+    });
+    if (serverError) {
+      setNotice("Не удалось создать сервер: " + serverError.message);
+      return;
+    }
+    const { error: memberError } = await supabase.from("server_members").insert({
+      server_id: id, user_id: user.id, role: "owner"
+    });
+    if (memberError) {
+      setNotice("Сервер создан, но не удалось добавить владельца: " + memberError.message);
+      return;
+    }
+    const { error: channelError } = await supabase.from("channels").insert([
+      { server_id: id, name: "общение", channel_type: "text", position: 0 },
+      { server_id: id, name: "Голосовая", channel_type: "voice", position: 1 }
+    ]);
+    if (channelError) {
+      setNotice("Сервер создан, ошибка создания каналов: " + channelError.message);
+    } else {
+      setNotice("Сервер создан и сохранён в облаке.");
+    }
     setNewServerName("");
     setShowCreate(false);
-    setNotice("Сервер создан только в этом предпросмотре. Сохранение для всех пользователей подключим через базу данных.");
+    setSelectedServerId(id);
+    await loadWorkspace();
   }
+
+  async function sendMessage(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const content = draft.trim();
+    if (!user || !channel || channel.channel_type !== "text" || !content) return;
+    setDraft("");
+    const { error } = await supabase.from("messages").insert({
+      channel_id: channel.id, sender_id: user.id, content
+    });
+    if (error) {
+      setDraft(content);
+      setNotice("Сообщение не отправлено: " + error.message);
+    }
+  }
+
+  async function signOut() {
+    const { error } = await supabase.auth.signOut();
+    setNotice(error ? "Не удалось выйти: " + error.message : "Ты вышел из NOVA.");
+  }
+
+  if (!authReady) return <main className="nova-app"><div className="voice-placeholder"><div className="voice-art">N</div><h2>NOVA</h2><p>Подключение к облаку…</p></div></main>;
 
   return (
     <main className="nova-app">
       <aside className="server-rail">
-        <button className="nova-glyph" title="NOVA" onClick={() => selectServer("nova")}>N</button>
+        <button className="nova-glyph" title="NOVA">N</button>
         <div className="rail-divider" />
-        {servers.map(s => <button key={s.id} title={s.name} className={serverId === s.id ? "server-icon active" : "server-icon"} onClick={() => selectServer(s.id)}>{s.icon}</button>)}
-        <button className="server-add" title="Создать сервер" onClick={() => setShowCreate(true)}><Plus size={20}/></button>
+        {servers.map(item => <button key={item.id} title={item.name}
+          className={server?.id === item.id ? "server-icon active" : "server-icon"}
+          onClick={() => { setSelectedServerId(item.id); setSelectedChannelId(channels.find(c => c.server_id === item.id)?.id ?? ""); setMobileMenu(false); }}>
+          {item.name.slice(0, 1).toUpperCase()}
+        </button>)}
+        {user && <button className="server-add" title="Создать сервер" onClick={() => setShowCreate(true)}><Plus size={20}/></button>}
         <div className="rail-spacer"/>
-        <button className="rail-tool" title="Обзор серверов" onClick={() => setNotice("Каталог серверов подключим после настройки backend.")}><Compass size={19}/></button>
-        <button className="rail-tool" title="Настройки" onClick={() => setNotice("Настройки аккаунта появятся после авторизации.")}><Settings size={19}/></button>
+        <button className="rail-tool" title="Настройки" onClick={() => setNotice("Настройки профиля появятся в следующем обновлении.")}><Settings size={19}/></button>
       </aside>
 
       <aside className={mobileMenu ? "channel-sidebar mobile-open" : "channel-sidebar"}>
-        <button className="server-heading" onClick={() => setNotice("Настройки сервера будут доступны его владельцу.")}>
-          <span>{server.name}</span><ChevronDown size={16}/>
+        <button className="server-heading" onClick={() => setNotice(server ? "Сервер: " + server.name : "Создай свой сервер")}>
+          <span>{server?.name ?? "NOVA"}</span><ChevronDown size={16}/>
         </button>
         <div className="sidebar-search"><Search size={15}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Найти канал"/></div>
         <div className="channel-scroll">
-          <div className="channel-group-title">ТЕКСТОВЫЕ КАНАЛЫ <button onClick={() => setNotice("Создание каналов подключим к базе данных.")}><Plus size={15}/></button></div>
-          {server.channels.filter(c => c.kind === "text" && c.name.toLowerCase().includes(search.toLowerCase())).map(c =>
-            <button key={c.id} className={channelId === c.id ? "channel-item chosen" : "channel-item"} onClick={() => {setChannelId(c.id);setMobileMenu(false);}}>
-              <Hash size={17}/><span>{c.name}</span>
+          <div className="channel-group-title">ТЕКСТОВЫЕ КАНАЛЫ</div>
+          {textChannels.filter(item => item.name.toLowerCase().includes(search.toLowerCase())).map(item =>
+            <button key={item.id} className={channel?.id === item.id ? "channel-item chosen" : "channel-item"}
+              onClick={() => { setSelectedChannelId(item.id); setMobileMenu(false); }}>
+              <Hash size={17}/><span>{item.name}</span>
             </button>
           )}
-          <div className="channel-group-title voice-title">ГОЛОСОВЫЕ КАНАЛЫ <button onClick={() => setNotice("Создание голосовых комнат появится после подключения backend.")}><Plus size={15}/></button></div>
-          {server.channels.filter(c => c.kind === "voice" && c.name.toLowerCase().includes(search.toLowerCase())).map(c =>
-            <button key={c.id} className={channelId === c.id ? "channel-item chosen" : "channel-item"} onClick={() => {setChannelId(c.id);setMobileMenu(false);}}>
-              <Volume2 size={16}/><span>{c.name}</span>
+          <div className="channel-group-title voice-title">ГОЛОСОВЫЕ КАНАЛЫ</div>
+          {voiceChannels.filter(item => item.name.toLowerCase().includes(search.toLowerCase())).map(item =>
+            <button key={item.id} className={channel?.id === item.id ? "channel-item chosen" : "channel-item"}
+              onClick={() => { setSelectedChannelId(item.id); setMobileMenu(false); }}>
+              <Volume2 size={16}/><span>{item.name}</span>
             </button>
           )}
         </div>
         <div className="profile-panel">
-          <div className="profile-avatar">N</div>
-          <div className="profile-meta"><b>Гость NOVA</b><span>Предпросмотр</span></div>
-          <button title="Настройки профиля" onClick={() => {setAuthMode("login");setShowAuth(true);}}><Settings size={17}/></button>
-          <button title="Микрофон пока недоступен" onClick={() => setNotice("Голосовые звонки подключим отдельным этапом через WebRTC.")}><Mic size={17}/></button>
+          <div className="profile-avatar">{user ? (user.email?.slice(0,1).toUpperCase() ?? "U") : "N"}</div>
+          <div className="profile-meta"><b>{user ? (user.user_metadata?.display_name ?? user.email) : "Гость NOVA"}</b><span>{user ? "В сети" : "Не авторизован"}</span></div>
+          {user ? <button title="Выйти" onClick={() => void signOut()}><LogOut size={17}/></button> : <button title="Войти" onClick={() => {setAuthMode("login");setShowAuth(true);}}>Войти</button>}
         </div>
       </aside>
 
       <section className="chat-area">
         <header className="chat-topbar">
-          <button className="mobile-menu-button" onClick={() => setMobileMenu(v => !v)}><Inbox size={19}/></button>
-          <div className="chat-channel-title">{channel?.kind === "voice" ? <Volume2 size={19}/> : <Hash size={19}/>}<b>{channel?.name ?? "Канал"}</b><span className="topbar-separator"/> <span className="channel-topic">Добро пожаловать в пространство NOVA</span></div>
-          <div className="chat-top-actions">
-            <button title="Участники" onClick={() => setNotice("Список участников появится после регистрации пользователей.")}><Users size={18}/></button>
-            <button title="Уведомления" onClick={() => setNotice("Настройки уведомлений появятся в профиле.")}><Bell size={18}/></button>
-            <button title="Видеозвонок" onClick={() => setNotice("Видео и голос требуют отдельного WebRTC/TURN подключения.")}><Video size={18}/></button>
-            <button title="Поиск" onClick={() => setNotice("Поиск по истории подключим после настройки базы данных.")}><Search size={18}/></button>
-          </div>
+          <button className="mobile-menu-button" onClick={() => setMobileMenu(value => !value)}><Users size={19}/></button>
+          <div className="chat-channel-title">{channel?.channel_type === "voice" ? <Volume2 size={19}/> : <Hash size={19}/>}<b>{channel?.name ?? "Выбери канал"}</b><span className="topbar-separator"/><span className="channel-topic">{channel?.topic || "Пространство для общения в NOVA"}</span></div>
+          <div className="chat-top-actions"><button title="Участники" onClick={() => setNotice("Участники сервера появятся в отдельной панели.")}><Users size={18}/></button><button title="Уведомления" onClick={() => setNotice("Уведомления будут добавлены следующим этапом.")}><Bell size={18}/></button></div>
         </header>
-
-        {channel?.kind === "voice" ? (
-          <div className="voice-placeholder"><div className="voice-art"><AudioLines size={38}/></div><h2>{channel.name}</h2><p>Голосовая комната будет доступна после подключения голосового сервиса.</p><button onClick={() => setNotice("Голосовой транспорт ещё не настроен.")}><Headphones size={17}/> Подключиться позже</button></div>
+        {channel?.channel_type === "voice" ? (
+          <div className="voice-placeholder"><div className="voice-art"><AudioLines size={38}/></div><h2>{channel.name}</h2><p>Голосовой транспорт WebRTC ещё не подключён.</p><button onClick={() => setNotice("Голосовые комнаты будут добавлены отдельным этапом.")}><Headphones size={17}/> Голосовой чат скоро</button></div>
         ) : (
           <>
             <div className="messages-scroll">
-              <div className="channel-welcome"><div className="welcome-hash"><Hash size={30}/></div><h1>Это канал #{channel?.name}</h1><p>Здесь начинается ваше общение. Напиши первое сообщение!</p></div>
-              {activeMessages.map(m => <article className="message-row" key={m.id}>
-                <div className={m.mine ? "message-avatar mine" : "message-avatar"}>{m.initials}</div>
-                <div className="message-content"><div className="message-heading"><b>{m.author}</b><time>{m.time}</time></div><p>{m.body}</p></div>
+              {!user ? <div className="channel-welcome"><div className="welcome-hash"><Shield size={28}/></div><h1>Добро пожаловать в NOVA</h1><p>Войди или создай аккаунт, чтобы увидеть свои серверы и переписку.</p><button className="modal-primary" onClick={() => {setAuthMode("register");setShowAuth(true);}}>Создать аккаунт</button></div>
+              : !server ? <div className="channel-welcome"><div className="welcome-hash"><Hash size={30}/></div><h1>Твоё пространство NOVA</h1><p>Пока нет серверов. Создай первый сервер, чтобы начать общение.</p><button className="modal-primary" onClick={() => setShowCreate(true)}>Создать сервер</button></div>
+              : <div className="channel-welcome"><div className="welcome-hash"><Hash size={30}/></div><h1>Это канал #{channel?.name}</h1><p>Сообщения синхронизируются через облачную базу NOVA.</p></div>}
+              {messages.map(message => <article className="message-row" key={message.id}>
+                <div className={message.sender_id === user?.id ? "message-avatar mine" : "message-avatar"}>{message.author.slice(0,1).toUpperCase()}</div>
+                <div className="message-content"><div className="message-heading"><b>{message.author}</b><time>{new Date(message.created_at).toLocaleString("ru-RU", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" })}</time></div><p>{message.content}</p></div>
               </article>)}
+              {loadingWorkspace && <p className="muted">Загружаем серверы…</p>}
             </div>
-            <form className="composer" onSubmit={e => {e.preventDefault();sendMessage();}}>
-              <button type="button" title="Добавить вложение" onClick={() => setNotice("Загрузка файлов появится после подключения Storage.")}><Plus size={20}/></button>
-              <input value={draft} onChange={e => setDraft(e.target.value)} placeholder={"Написать в #" + (channel?.name ?? "канал")} />
-              <button type="button" title="Эмодзи пока не подключены" onClick={() => setDraft(v => v + " ✨")}><Sparkles size={18}/></button>
-              <button className="send-button" type="submit" disabled={!draft.trim()} title="Отправить"><Send size={17}/></button>
+            <form className="composer" onSubmit={sendMessage}>
+              <button type="button" title="Вложения пока не подключены" onClick={() => setNotice("Загрузка файлов будет добавлена через Supabase Storage.")}><Plus size={20}/></button>
+              <input value={draft} onChange={event => setDraft(event.target.value)} placeholder={user && channel ? "Написать в #" + channel.name : "Сначала войди в NOVA"} disabled={!user || !channel || channel.channel_type !== "text"}/>
+              <button className="send-button" type="submit" disabled={!user || !channel || channel.channel_type !== "text" || !draft.trim()} title="Отправить"><Send size={17}/></button>
             </form>
           </>
         )}
-        <footer className="connection-notice"><span className="notice-dot"/>{notice}<span className="preview-tag">NOVA · PREVIEW</span></footer>
+        <footer className="connection-notice"><span className="notice-dot"/>{notice}<span className="preview-tag">NOVA · CLOUD</span></footer>
       </section>
 
-      <aside className="member-sidebar">
-        <div className="member-head">УЧАСТНИКИ — 2</div>
-        <div className="member-category">КОМАНДА NOVA — 1</div>
-        <div className="member-row"><div className="member-avatar">N<span/></div><div><b>NOVA Team</b><small>Создатель пространства</small></div></div>
-        <div className="member-category">В СЕТИ — 1</div>
-        <div className="member-row"><div className="member-avatar guest">G<span/></div><div><b>Гость</b><small>Предпросмотр</small></div></div>
-        <div className="member-info"><Shield size={15}/> Список участников демонстрационный</div>
-      </aside>
+      {showCreate && <div className="modal-shade" onMouseDown={event => {if (event.target === event.currentTarget) setShowCreate(false);}}><form className="nova-modal" onSubmit={createServer}>
+        <button type="button" className="modal-close" onClick={() => setShowCreate(false)}><X size={19}/></button><div className="modal-mark"><Plus size={23}/></div><h2>Создать сервер</h2><p>Сервер сохранится в облаке и будет доступен после входа в аккаунт.</p>
+        <label>Название сервера<input value={newServerName} onChange={event => setNewServerName(event.target.value)} placeholder="Например, Моя команда" maxLength={80}/></label>
+        <button className="modal-primary" type="submit" disabled={!newServerName.trim()}>Создать сервер <span>→</span></button>
+      </form></div>}
 
-      {showCreate && <div className="modal-shade" onMouseDown={e => {if(e.target===e.currentTarget)setShowCreate(false);}}><section className="nova-modal"><button className="modal-close" onClick={() => setShowCreate(false)}><X size={19}/></button><div className="modal-mark"><Plus size={23}/></div><h2>Создать сервер</h2><p>Создай пространство для друзей или сообщества.</p><label>Название сервера<input value={newServerName} onChange={e => setNewServerName(e.target.value)} placeholder="Например, Моя команда" maxLength={32}/></label><button className="modal-primary" onClick={createServer} disabled={!newServerName.trim()}>Создать сервер <span>→</span></button></section></div>}
-
-      {showAuth && <div className="modal-shade" onMouseDown={e => {if(e.target===e.currentTarget)setShowAuth(false);}}><section className="nova-modal auth-modal"><button className="modal-close" onClick={() => setShowAuth(false)}><X size={19}/></button><div className="modal-mark">N</div><div className="modal-kicker">WELCOME TO NOVA</div><h2>{authMode === "login" ? "С возвращением" : "Создай аккаунт"}</h2><p>Регистрация подключится после настройки защищённой облачной базы.</p>{authMode === "register" && <label>Имя пользователя<input placeholder="Твоё имя" autoComplete="username"/></label>}<label>Электронная почта<input type="email" placeholder="name@example.com" autoComplete="email"/></label><label>Пароль<input type="password" placeholder="Не менее 8 символов" autoComplete={authMode === "login" ? "current-password" : "new-password"}/></label><button className="modal-primary" onClick={() => setNotice("Авторизация пока демонстрационная. Подключим Supabase Auth после создания отдельного проекта.")}>{authMode === "login" ? "Войти" : "Зарегистрироваться"} <span>→</span></button><div className="auth-switch">{authMode === "login" ? "Нет аккаунта?" : "Уже зарегистрирован?"} <button onClick={() => setAuthMode(v => v === "login" ? "register" : "login")}>{authMode === "login" ? "Создать аккаунт" : "Войти"}</button></div><div className="auth-security"><Shield size={14}/> Защищённая авторизация будет подключена отдельно</div></section></div>}
+      {showAuth && <div className="modal-shade" onMouseDown={event => {if (event.target === event.currentTarget) setShowAuth(false);}}><form className="nova-modal auth-modal" onSubmit={submitAuth}>
+        <button type="button" className="modal-close" onClick={() => setShowAuth(false)}><X size={19}/></button><div className="modal-mark">N</div><div className="modal-kicker">WELCOME TO NOVA</div><h2>{authMode === "login" ? "С возвращением" : "Создай аккаунт"}</h2><p>Аккаунт защищён Supabase Auth.</p>
+        {authMode === "register" && <label>Имя пользователя<input value={displayName} onChange={event => setDisplayName(event.target.value)} placeholder="Как тебя показывать" maxLength={64}/></label>}
+        <label>Электронная почта<input type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="name@example.com" autoComplete="email" required/></label>
+        <label>Пароль<input type="password" value={password} onChange={event => setPassword(event.target.value)} placeholder="Не менее 8 символов" autoComplete={authMode === "login" ? "current-password" : "new-password"} minLength={8} required/></label>
+        <button className="modal-primary" type="submit" disabled={authBusy}>{authBusy ? "Подожди…" : authMode === "login" ? "Войти" : "Зарегистрироваться"} <span>→</span></button>
+        <div className="auth-switch">{authMode === "login" ? "Нет аккаунта?" : "Уже зарегистрирован?"} <button type="button" onClick={() => setAuthMode(value => value === "login" ? "register" : "login")}>{authMode === "login" ? "Создать аккаунт" : "Войти"}</button></div>
+        <div className="auth-security"><Shield size={14}/> Пароль обрабатывается Supabase Auth</div>
+      </form></div>}
     </main>
   );
 }
