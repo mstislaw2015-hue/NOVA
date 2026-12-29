@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AudioLines, Bell, ChevronDown, Hash, Headphones, LogOut, Plus,
-  Search, Send, Settings, Shield, Users, Volume2, X, MessageCircle, UserPlus, UserCheck, Paperclip, Link2, Phone, Video, Mic, MicOff, Sparkles, Crown, Camera
+  Search, Send, Settings, Shield, Users, Volume2, X, MessageCircle, UserPlus, UserCheck, Paperclip, Link2, Phone, Video, Mic, MicOff, Sparkles, Camera
 } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import type { Session } from "@supabase/supabase-js";
@@ -11,7 +11,13 @@ type ChannelRow = { id: string; server_id: string; name: string; channel_type: "
 type MessageRow = { id: string; channel_id: string; sender_id: string; content: string; created_at: string; edited_at: string | null };
 type MessageView = MessageRow & { author: string };
 type DirectMessageRow = { id: string; sender_id: string; recipient_id: string; content: string; created_at: string; read_at: string | null };
-type ProfileRow = { id: string; username: string; display_name: string | null; avatar_url?: string | null; status?: string | null; profile_frame?: string | null };\ntype VoicePresence = { user_id: string; name: string; avatar_url?: string | null; frame?: string | null; muted?: boolean };\ntype VoiceRemote = { userId: string; stream: MediaStream };\n\nfunction ProfileAvatar({ profile, label, className = "" }: { profile?: Partial<ProfileRow> | null; label: string; className?: string }) {\n  return <div className={`profile-avatar-frame frame-${profile?.profile_frame || "aurora"} ${className}`}>{profile?.avatar_url ? <img src={profile.avatar_url} alt={label} /> : <span>{label.slice(0,1).toUpperCase()}</span>}</div>;\n}
+type ProfileRow = { id: string; username: string; display_name: string | null; avatar_url?: string | null; status?: string | null; profile_frame?: string | null };
+type VoicePresence = { user_id: string; name: string; avatar_url?: string | null; frame?: string | null; muted?: boolean };
+type VoiceRemote = { userId: string; stream: MediaStream };
+
+function ProfileAvatar({ profile, label, className = "" }: { profile?: Partial<ProfileRow> | null; label: string; className?: string }) {
+  return <div className={`profile-avatar-frame frame-${profile?.profile_frame || "aurora"} ${className}`}>{profile?.avatar_url ? <img src={profile.avatar_url} alt={label} /> : <span>{label.slice(0,1).toUpperCase()}</span>}</div>;
+}
 type DirectMessageView = DirectMessageRow & { author: string };
 
 export default function App() {
