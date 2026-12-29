@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AudioLines, Bell, ChevronDown, Hash, Headphones, LogOut, Plus,
-  Search, Send, Settings, Shield, Users, Volume2, X, MessageCircle, UserPlus, UserCheck, Paperclip, Link2, Phone, Video
+  Search, Send, Settings, Shield, Users, Volume2, X, MessageCircle, UserPlus, UserCheck, Paperclip, Link2, Phone, Video, Mic, MicOff, Sparkles, Crown, Camera
 } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import type { Session } from "@supabase/supabase-js";
@@ -11,7 +11,7 @@ type ChannelRow = { id: string; server_id: string; name: string; channel_type: "
 type MessageRow = { id: string; channel_id: string; sender_id: string; content: string; created_at: string; edited_at: string | null };
 type MessageView = MessageRow & { author: string };
 type DirectMessageRow = { id: string; sender_id: string; recipient_id: string; content: string; created_at: string; read_at: string | null };
-type ProfileRow = { id: string; username: string; display_name: string | null; avatar_url?: string | null; status?: string | null };
+type ProfileRow = { id: string; username: string; display_name: string | null; avatar_url?: string | null; status?: string | null; profile_frame?: string | null };\ntype VoicePresence = { user_id: string; name: string; avatar_url?: string | null; frame?: string | null; muted?: boolean };\ntype VoiceRemote = { userId: string; stream: MediaStream };\n\nfunction ProfileAvatar({ profile, label, className = "" }: { profile?: Partial<ProfileRow> | null; label: string; className?: string }) {\n  return <div className={`profile-avatar-frame frame-${profile?.profile_frame || "aurora"} ${className}`}>{profile?.avatar_url ? <img src={profile.avatar_url} alt={label} /> : <span>{label.slice(0,1).toUpperCase()}</span>}</div>;\n}
 type DirectMessageView = DirectMessageRow & { author: string };
 
 export default function App() {
@@ -57,8 +57,57 @@ export default function App() {
   const callChannelRef = useRef<any>(null);
   const localVideoRef = useRef<HTMLVideoElement|null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement|null>(null);
+  const [myProfile, setMyProfile] = useState<ProfileRow | null>(null);
+  const [showProfile, setShowProfile] = useState(false);
+  const [profileNameDraft, setProfileNameDraft] = useState("");
+  const [profileFrameDraft, setProfileFrameDraft] = useState("aurora");
+  const [onlineProfiles, setOnlineProfiles] = useState<VoicePresence[]>([]);
+  const [showHome, setShowHome] = useState(true);
+  const [voiceParticipants, setVoiceParticipants] = useState<VoicePresence[]>([]);
+  const [voiceRemoteStreams, setVoiceRemoteStreams] = useState<VoiceRemote[]>([]);
+  const [voiceJoined, setVoiceJoined] = useState(false);
+  const [voiceMuted, setVoiceMuted] = useState(false);
+  const voiceChannelRef = useRef<any>(null);
+  const voiceLocalStreamRef = useRef<MediaStream | null>(null);
+  const voicePeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const voicePendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
 
   const user = session?.user ?? null;
+
+  useEffect(() => {
+    if (!user) { setMyProfile(null); return; }
+    let cancelled = false;
+    void supabase.from("profiles").select("id,username,display_name,avatar_url,status,profile_frame").eq("id", user.id).maybeSingle()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) { console.warn("Профиль NOVA:", error.message); return; }
+        const profile = data as ProfileRow | null;
+        setMyProfile(profile);
+        setProfileNameDraft(profile?.display_name || "");
+        setProfileFrameDraft(profile?.profile_frame || "aurora");
+      });
+    return () => { cancelled = true; };
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user) { setOnlineProfiles([]); return; }
+    const lobby = supabase.channel("nova-presence", { config: { private: true, presence: { key: user.id } } });
+    lobby.on("presence", { event: "sync" }, () => {
+      const state = lobby.presenceState<VoicePresence>();
+      const people = Object.values(state).flat().filter(person => person.user_id !== user.id);
+      setOnlineProfiles(people);
+    }).subscribe(async status => {
+      if (status === "SUBSCRIBED") {
+        await lobby.track({
+          user_id: user.id,
+          name: myProfile?.display_name || user.email?.split("@")[0] || "Пользователь",
+          avatar_url: myProfile?.avatar_url || null,
+          frame: myProfile?.profile_frame || "aurora"
+        });
+      }
+    });
+    return () => { void lobby.untrack(); void supabase.removeChannel(lobby); };
+  }, [user?.id, myProfile?.display_name, myProfile?.avatar_url, myProfile?.profile_frame]);
   const [isPlatformOwner, setIsPlatformOwner] = useState(false);
   const [showOwnerPanel, setShowOwnerPanel] = useState(false);
 
@@ -265,6 +314,37 @@ export default function App() {
     setInviteToken("");setInviteModal(false);await loadWorkspace();setSelectedServerId(data as string);setNotice("Ты присоединился к серверу!");
     window.history.replaceState({},"",window.location.pathname);
   }
+  async function uploadProfilePhoto(file?: File) {
+    if (!file || !user) return;
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
+      setNotice("Выбери изображение JPG, PNG, WEBP или GIF."); return;
+    }
+    if (file.size > 5 * 1024 * 1024) { setNotice("Фото должно быть не больше 5 МБ."); return; }
+    const ext = file.type.split("/")[1].replace("jpeg", "jpg");
+    const path = user.id + "/avatar-" + crypto.randomUUID() + "." + ext;
+    const { error: uploadError } = await supabase.storage.from("nova-avatars").upload(path, file, { contentType: file.type, cacheControl: "3600" });
+    if (uploadError) { setNotice("Не удалось загрузить фото: " + uploadError.message); return; }
+    const { data } = supabase.storage.from("nova-avatars").getPublicUrl(path);
+    const { data: updated, error } = await supabase.from("profiles").update({ avatar_url: data.publicUrl }).eq("id", user.id)
+      .select("id,username,display_name,avatar_url,status,profile_frame").single();
+    if (error) { setNotice("Фото загружено, но профиль не обновился: " + error.message); return; }
+    setMyProfile(updated as ProfileRow);
+    setNotice("Фото профиля обновлено.");
+  }
+
+  async function saveProfile() {
+    if (!user) return;
+    const name = profileNameDraft.trim().slice(0, 64);
+    if (!name) { setNotice("Имя не может быть пустым."); return; }
+    const { data, error } = await supabase.from("profiles")
+      .update({ display_name: name, profile_frame: profileFrameDraft })
+      .eq("id", user.id).select("id,username,display_name,avatar_url,status,profile_frame").single();
+    if (error) { setNotice("Не удалось сохранить профиль: " + error.message); return; }
+    setMyProfile(data as ProfileRow);
+    setShowProfile(false);
+    setNotice("Профиль NOVA сохранён.");
+  }
+
   async function uploadAttachment(file?:File) {
     if (!file || !user) return;
     if (file.size>10*1024*1024) {setNotice("Максимальный размер файла — 10 МБ.");return;}
@@ -537,7 +617,7 @@ export default function App() {
   return (
     <main className="nova-app">
       <aside className="server-rail">
-        <button className="nova-glyph" title="NOVA">N</button>
+        <button className="nova-glyph" title="Главная NOVA" onClick={() => { setSelectedDmUserId(""); setShowHome(true); }}>N</button>
         <div className="rail-divider" />
         {servers.map(item => <button key={item.id} title={item.name}
           className={server?.id === item.id ? "server-icon active" : "server-icon"}
@@ -596,7 +676,29 @@ export default function App() {
           <div className="chat-channel-title">{selectedDmUserId ? <MessageCircle size={19}/> : channel?.channel_type === "voice" ? <Volume2 size={19}/> : <Hash size={19}/>}<b>{selectedDmUserId ? (selectedDmProfile?.display_name || selectedDmProfile?.username || "Личные сообщения") : (channel?.name ?? "Выбери канал")}</b><span className="topbar-separator"/><span className="channel-topic">{selectedDmUserId ? "Личная переписка · только участники могут читать сообщения" : (channel?.topic || "Пространство для общения в NOVA")}</span></div>
           <div className="chat-top-actions">{isPlatformOwner && <button title="Панель владельца" onClick={() => setShowOwnerPanel(true)}><Shield size={18}/></button>}{selectedDmUserId && <><button title="Аудиозвонок" onClick={()=>void startCall("audio")}><Phone size={18}/></button><button title="Видеозвонок" onClick={()=>void startCall("video")}><Video size={18}/></button></>}<button title="Пригласить на сервер" onClick={()=>void createInvite()}><Link2 size={18}/></button><button title="Вступить по приглашению" onClick={()=>{setInviteUrl("");setInviteModal(true);}}><UserPlus size={18}/></button><button title="Участники" onClick={() => setNotice("Участники сервера появятся в отдельной панели.")}><Users size={18}/></button><button title="Уведомления" onClick={() => setNotice("Уведомления будут добавлены следующим этапом.")}><Bell size={18}/></button></div>
         </header>
-        {selectedDmUserId && user ? (
+        {showHome ? (
+          <div className="home-dashboard messages-scroll">
+            <section className="home-hero">
+              <div className="home-kicker"><Sparkles size={14}/> ТВОЁ ПРОСТРАНСТВО</div>
+              <h1>С возвращением, <em>{myProfile?.display_name || user.email?.split("@")[0] || "друг"}</em></h1>
+              <p>Твои сообщества, друзья и голосовые комнаты — всё в одном месте.</p>
+              <div className="home-stats"><span><b>{servers.length}</b> сообществ</span><span><b>{onlineProfiles.length + 1}</b> в сети</span><span><b>{voiceChannels.length}</b> голосовых каналов</span></div>
+            </section>
+            <div className="home-section-head"><div><small>ТВОИ МЕСТА</small><h2>Сообщества</h2></div><button onClick={() => setShowCreate(true)}><Plus size={16}/> Создать</button></div>
+            <div className="home-server-grid">
+              {servers.map(item => <button className="home-server-card" key={item.id} onClick={() => { setSelectedServerId(item.id); setSelectedChannelId(channels.find(c => c.server_id === item.id && c.channel_type === "text")?.id || channels.find(c => c.server_id === item.id)?.id || ""); setShowHome(false); }}>
+                <span className="home-server-icon">{item.name.slice(0,1).toUpperCase()}</span><b>{item.name}</b><small>{channels.filter(c => c.server_id === item.id).length} каналов</small><span className="home-card-arrow">↗</span>
+              </button>)}
+              {!servers.length && <div className="home-empty"><div>✦</div><b>Здесь будет твоё сообщество</b><span>Создай сервер или присоединись по приглашению.</span><button onClick={() => setShowCreate(true)}>Создать сервер</button></div>}
+            </div>
+            <div className="home-section-head"><div><small>СЕЙЧАС В NOVA</small><h2>Друзья онлайн</h2></div><span className="online-count">{onlineProfiles.length} в сети</span></div>
+            <div className="home-friends">
+              {onlineProfiles.map(person => <div className="home-friend" key={person.user_id}><ProfileAvatar profile={{avatar_url:person.avatar_url,profile_frame:person.frame}} label={person.name}/><span><b>{person.name}</b><small>В сети</small></span><i/></div>)}
+              {!onlineProfiles.length && <p className="home-muted">Пока никого нет онлайн. Когда друзья откроют NOVA, они появятся здесь.</p>}
+            </div>
+            <div className="home-profile-banner"><ProfileAvatar profile={myProfile} label={myProfile?.display_name || "N"} className="home-big-avatar"/><div><small>ТВОЙ ПРОФИЛЬ</small><b>{myProfile?.display_name || user.email}</b><span>Добавь фото и выбери рамку профиля.</span></div><button onClick={() => setShowProfile(true)}>Настроить профиль</button></div>
+          </div>
+        ) : selectedDmUserId && user ? (
           <>
             <div className="messages-scroll">
               <div className="channel-welcome"><div className="welcome-hash"><MessageCircle size={27}/></div><h1>{selectedDmProfile?.display_name || selectedDmProfile?.username || "Личная переписка"}</h1><p>Это начало вашей личной переписки. Сообщения видны только вам двоим.</p></div>
@@ -638,6 +740,16 @@ export default function App() {
       </section>
 
 
+      {showProfile && <div className="modal-shade" onMouseDown={event => { if (event.target === event.currentTarget) setShowProfile(false); }}><div className="nova-modal profile-modal">
+        <button className="modal-close" onClick={() => setShowProfile(false)}><X size={19}/></button>
+        <div className="modal-kicker">NOVA IDENTITY</div><h2>Твой профиль</h2><p>Добавь собственное фото и выбери оформление рамки.</p>
+        <div className="profile-preview"><ProfileAvatar profile={{...myProfile,profile_frame:profileFrameDraft}} label={profileNameDraft || "N"} className="profile-preview-avatar"/><span><b>{profileNameDraft || "Твоё имя"}</b><small>Предпросмотр профиля</small></span></div>
+        <label>Имя в NOVA<input value={profileNameDraft} onChange={event => setProfileNameDraft(event.target.value)} maxLength={64} placeholder="Твоё имя"/></label>
+        <label className="photo-upload-label"><Camera size={16}/> Загрузить своё фото<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={event => { void uploadProfilePhoto(event.target.files?.[0]); event.currentTarget.value = ""; }}/></label>
+        <div className="frame-picker-title">ВЫБЕРИ РАМКУ</div>
+        <div className="frame-picker">{[{id:"aurora",name:"Аврора"},{id:"neon",name:"Неон"},{id:"gold",name:"Золото"},{id:"prism",name:"Призма"},{id:"ruby",name:"Рубин"}].map(frame => <button type="button" key={frame.id} className={profileFrameDraft===frame.id?"frame-option selected":"frame-option"} onClick={()=>setProfileFrameDraft(frame.id)}><span className={"frame-swatch frame-"+frame.id}/>{frame.name}</button>)}</div>
+        <button className="modal-primary" onClick={() => void saveProfile()}>Сохранить профиль <span>→</span></button>
+      </div></div>}
       {showOwnerPanel && isPlatformOwner && <div className="modal-shade" onMouseDown={event=>{if(event.target===event.currentTarget)setShowOwnerPanel(false);}}><div className="nova-modal"><button className="modal-close" onClick={()=>setShowOwnerPanel(false)}><X size={19}/></button><div className="modal-mark"><Shield size={22}/></div><div className="modal-kicker">NOVA PLATFORM</div><h2>Панель владельца</h2><p>Управление платформой NOVA. Эта панель доступна только аккаунтам с защищённой ролью владельца.</p><div className="owner-info-row"><span>Роль</span><b>Владелец платформы</b></div><div className="owner-info-row"><span>Аккаунт</span><b>{user?.email}</b></div><div className="owner-info-row"><span>Статус</span><b>Подтверждён</b></div><button className="modal-primary" onClick={()=>setShowOwnerPanel(false)}>Закрыть</button></div></div>}
       {inviteModal && <div className="modal-shade" onMouseDown={event=>{if(event.target===event.currentTarget)setInviteModal(false);}}><div className="nova-modal"><button className="modal-close" onClick={()=>setInviteModal(false)}><X size={19}/></button><div className="modal-mark"><Link2 size={22}/></div><h2>Приглашение в NOVA</h2><p>Создай ссылку для текущего сервера или вставь приглашение, чтобы присоединиться.</p>{inviteUrl ? <><input readOnly value={inviteUrl}/><button className="modal-primary" onClick={()=>{void navigator.clipboard.writeText(inviteUrl);setNotice("Ссылка скопирована.");}}>Скопировать ссылку</button></> : <><form onSubmit={joinInvite}><label>Ссылка или код приглашения<input value={inviteToken} onChange={e=>setInviteToken(e.target.value)} placeholder="Вставь ссылку или код"/></label><button className="modal-primary" type="submit" disabled={!inviteToken.trim()}>Присоединиться</button></form><button className="modal-primary" onClick={()=>void createInvite()} disabled={!server}>Создать ссылку текущего сервера</button></>}</div></div>}
       {showCreate && <div className="modal-shade" onMouseDown={event => {if (event.target === event.currentTarget) setShowCreate(false);}}><form className="nova-modal" onSubmit={createServer}>
