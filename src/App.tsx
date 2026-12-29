@@ -680,38 +680,48 @@ export default function App() {
     } catch(error:any) { setNotice("Не удалось включить камеру: "+(error?.message||"проверь разрешение браузера")); }
   }
 
+  async function stopVoiceScreenShare() {
+    const display=voiceScreenStreamRef.current;
+    voiceScreenStreamRef.current=null;
+    const displayTrack=display?.getVideoTracks()[0]||null;
+    if(displayTrack) voiceLocalStreamRef.current?.removeTrack(displayTrack);
+    display?.getTracks().forEach(track=>{if(track.readyState==="live")track.stop();});
+    const cameraTrack=voiceCameraOn?voiceLocalStreamRef.current?.getVideoTracks()[0]||null:null;
+    for(const pc of voicePeersRef.current.values()) {
+      const sender=pc.getSenders().find(item=>item.track?.kind==="video");
+      if(sender) await sender.replaceTrack(cameraTrack);
+    }
+    setVoiceScreenSharing(false);
+    if(voiceLocalVideoRef.current)voiceLocalVideoRef.current.srcObject=voiceLocalStreamRef.current;
+    if(voiceChannelRef.current&&user)await voiceChannelRef.current.track({
+      user_id:user.id,name:myProfile?.display_name||user.email?.split("@")[0]||"Пользователь",
+      avatar_url:myProfile?.avatar_url||null,frame:myProfile?.profile_frame||"aurora",
+      muted:voiceMuted,video:voiceCameraOn,screen:false,verified:!!myProfile?.is_verified
+    });
+  }
+
   async function toggleVoiceScreenShare() {
     if (!voiceJoined || !voiceLocalStreamRef.current) return;
     try {
-      if (voiceScreenSharing) {
-        voiceScreenStreamRef.current?.getTracks().forEach(track=>track.stop());
-        voiceScreenStreamRef.current=null;
-        const cameraTrack=voiceCameraOn?voiceLocalStreamRef.current.getVideoTracks()[0]:null;
-        for(const pc of voicePeersRef.current.values()) {
-          const sender=pc.getSenders().find(item=>item.track?.kind==="video");
-          if(sender) await sender.replaceTrack(cameraTrack||null);
-        }
-        setVoiceScreenSharing(false);
-        if(voiceLocalVideoRef.current) voiceLocalVideoRef.current.srcObject=voiceLocalStreamRef.current;
-      } else {
-        if(!navigator.mediaDevices?.getDisplayMedia){setNotice("Демонстрация экрана не поддерживается этим браузером.");return;}
-        const display=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
-        const track=display.getVideoTracks()[0];
-        if(!track)return;
-        voiceScreenStreamRef.current=display;
-        for(const [peerId,pc] of voicePeersRef.current.entries()) {
-          const sender=pc.getSenders().find(item=>item.track?.kind==="video");
-          if(sender) await sender.replaceTrack(track);
-          else {pc.addTrack(track,voiceLocalStreamRef.current);await renegotiateVoicePeer(peerId,pc);}
-        }
-        setVoiceScreenSharing(true);
-        if(voiceLocalVideoRef.current) voiceLocalVideoRef.current.srcObject=display;
-        track.onended=()=>{if(voiceScreenSharing)void toggleVoiceScreenShare();};
+      if (voiceScreenSharing) { await stopVoiceScreenShare(); return; }
+      if(!navigator.mediaDevices?.getDisplayMedia){setNotice("Демонстрация экрана не поддерживается этим браузером.");return;}
+      const display=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+      const track=display.getVideoTracks()[0];
+      if(!track)return;
+      voiceScreenStreamRef.current=display;
+      voiceLocalStreamRef.current.addTrack(track);
+      for(const [peerId,pc] of voicePeersRef.current.entries()) {
+        const sender=pc.getSenders().find(item=>item.track?.kind==="video");
+        if(sender) await sender.replaceTrack(track);
+        else {pc.addTrack(track,voiceLocalStreamRef.current);await renegotiateVoicePeer(peerId,pc);}
       }
-      if(voiceChannelRef.current && user) await voiceChannelRef.current.track({
+      setVoiceScreenSharing(true);
+      if(voiceLocalVideoRef.current)voiceLocalVideoRef.current.srcObject=display;
+      track.onended=()=>{void stopVoiceScreenShare();};
+      if(voiceChannelRef.current&&user)await voiceChannelRef.current.track({
         user_id:user.id,name:myProfile?.display_name||user.email?.split("@")[0]||"Пользователь",
-        avatar_url:myProfile?.avatar_url||null,frame:myProfile?.profile_frame||"aurora",muted:voiceMuted,
-        video:voiceCameraOn,screen:!voiceScreenSharing
+        avatar_url:myProfile?.avatar_url||null,frame:myProfile?.profile_frame||"aurora",
+        muted:voiceMuted,video:voiceCameraOn,screen:true,verified:!!myProfile?.is_verified
       });
     } catch(error:any) { setNotice("Не удалось поделиться экраном: "+(error?.message||"доступ отменён")); }
   }
