@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AudioLines, Bell, ChevronDown, Hash, Headphones, LogOut, Plus,
-  Search, Send, Settings, Shield, Users, Volume2, X
+  Search, Send, Settings, Shield, Users, Volume2, X, MessageCircle
 } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import type { Session } from "@supabase/supabase-js";
@@ -10,6 +10,9 @@ type ServerRow = { id: string; name: string; description: string; owner_id: stri
 type ChannelRow = { id: string; server_id: string; name: string; channel_type: "text" | "voice"; topic: string };
 type MessageRow = { id: string; channel_id: string; sender_id: string; content: string; created_at: string; edited_at: string | null };
 type MessageView = MessageRow & { author: string };
+type DirectMessageRow = { id: string; sender_id: string; recipient_id: string; content: string; created_at: string; read_at: string | null };
+type ProfileRow = { id: string; username: string; display_name: string | null; avatar_url?: string | null; status?: string | null };
+type DirectMessageView = DirectMessageRow & { author: string };
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -32,6 +35,13 @@ export default function App() {
   const [newServerName, setNewServerName] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
   const [search, setSearch] = useState("");
+  const [dmSearch, setDmSearch] = useState("");
+  const [dmSearchResults, setDmSearchResults] = useState<ProfileRow[]>([]);
+  const [dmContacts, setDmContacts] = useState<ProfileRow[]>([]);
+  const [selectedDmUserId, setSelectedDmUserId] = useState("");
+  const [dmMessages, setDmMessages] = useState<DirectMessageView[]>([]);
+  const [dmDraft, setDmDraft] = useState("");
+  const [dmBusy, setDmBusy] = useState(false);
 
   const user = session?.user ?? null;
   const server = servers.find(item => item.id === selectedServerId) ?? servers[0];
@@ -124,6 +134,116 @@ export default function App() {
       author: row.sender_id === user.id ? "Ты" : (names.get(row.sender_id) ?? "Пользователь")
     })));
   }, [user]);
+
+
+  const loadDirectConversations = useCallback(async () => {
+    if (!user) {
+      setDmContacts([]);
+      setDmMessages([]);
+      setSelectedDmUserId("");
+      return;
+    }
+    const { data, error } = await supabase.from("direct_messages")
+      .select("sender_id,recipient_id,created_at")
+      .or("sender_id.eq." + user.id + ",recipient_id.eq." + user.id)
+      .order("created_at", { ascending: false }).limit(200);
+    if (error) {
+      setNotice("Не удалось загрузить личные сообщения: " + error.message);
+      return;
+    }
+    const ids = [...new Set((data ?? []).map(row =>
+      row.sender_id === user.id ? row.recipient_id : row.sender_id
+    ))];
+    if (!ids.length) {
+      setDmContacts([]);
+      return;
+    }
+    const { data: profiles, error: profileError } = await supabase.from("profiles")
+      .select("id,username,display_name,avatar_url,status").in("id", ids);
+    if (profileError) {
+      setNotice("Не удалось загрузить список собеседников: " + profileError.message);
+      return;
+    }
+    const byId = new Map((profiles ?? []).map(profile => [profile.id, profile as ProfileRow]));
+    setDmContacts(ids.map(id => byId.get(id)).filter((item): item is ProfileRow => Boolean(item)));
+  }, [user]);
+
+  useEffect(() => { void loadDirectConversations(); }, [loadDirectConversations]);
+
+  useEffect(() => {
+    if (!user || !dmSearch.trim()) {
+      setDmSearchResults([]);
+      return;
+    }
+    const term = dmSearch.trim().replace(/[%_,()]/g, " ").slice(0, 40);
+    if (!term) { setDmSearchResults([]); return; }
+    let cancelled = false;
+    const searchProfiles = async () => {
+      const { data, error } = await supabase.from("profiles")
+        .select("id,username,display_name,avatar_url,status")
+        .or("username.ilike.%"+term+"%,display_name.ilike.%"+term+"%")
+        .neq("id", user.id).limit(8);
+      if (!cancelled) {
+        if (error) setNotice("Поиск пользователей недоступен: " + error.message);
+        else setDmSearchResults((data ?? []) as ProfileRow[]);
+      }
+    };
+    void searchProfiles();
+    return () => { cancelled = true; };
+  }, [dmSearch, user]);
+
+  const selectedDmProfile = [...dmContacts, ...dmSearchResults].find(profile => profile.id === selectedDmUserId);
+
+  const loadDirectMessages = useCallback(async (otherUserId: string) => {
+    if (!user || !otherUserId) { setDmMessages([]); return; }
+    const { data, error } = await supabase.from("direct_messages")
+      .select("id,sender_id,recipient_id,content,created_at,read_at")
+      .or("and(sender_id.eq."+user.id+",recipient_id.eq."+otherUserId+"),and(sender_id.eq."+otherUserId+",recipient_id.eq."+user.id+")")
+      .order("created_at", { ascending: true }).limit(200);
+    if (error) {
+      setNotice("Не удалось открыть переписку: " + error.message);
+      return;
+    }
+    const rows = (data ?? []) as DirectMessageRow[];
+    const unreadIds = rows.filter(row => row.recipient_id === user.id && !row.read_at).map(row => row.id);
+    if (unreadIds.length) {
+      await supabase.from("direct_messages").update({ read_at: new Date().toISOString() })
+        .in("id", unreadIds);
+    }
+    setDmMessages(rows.map(row => ({
+      ...row,
+      author: row.sender_id === user.id ? "Ты" : (selectedDmProfile?.display_name || selectedDmProfile?.username || "Пользователь")
+    })));
+  }, [user, selectedDmProfile?.display_name, selectedDmProfile?.username]);
+
+  useEffect(() => {
+    if (!selectedDmUserId || !user) { setDmMessages([]); return; }
+    void loadDirectMessages(selectedDmUserId);
+    const subscription = supabase.channel("nova-dm-" + [user.id, selectedDmUserId].sort().join("-"))
+      .on("postgres_changes", { event: "*", schema: "public", table: "direct_messages" }, () => {
+        void loadDirectMessages(selectedDmUserId);
+        void loadDirectConversations();
+      }).subscribe();
+    return () => { void supabase.removeChannel(subscription); };
+  }, [selectedDmUserId, user, loadDirectMessages, loadDirectConversations]);
+
+  async function sendDirectMessage(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const content = dmDraft.trim();
+    if (!user || !selectedDmUserId || !content || dmBusy) return;
+    setDmBusy(true);
+    const { error } = await supabase.from("direct_messages").insert({
+      sender_id: user.id, recipient_id: selectedDmUserId, content
+    });
+    setDmBusy(false);
+    if (error) {
+      setNotice("Личное сообщение не отправлено: " + error.message);
+      return;
+    }
+    setDmDraft("");
+    await loadDirectMessages(selectedDmUserId);
+    await loadDirectConversations();
+  }
 
   useEffect(() => {
     if (!channel || channel.channel_type !== "text" || !user) {
@@ -256,6 +376,17 @@ export default function App() {
             </button>
           )}
         </div>
+        <section className="dm-sidebar-section">
+          <div className="channel-group-title"><span>ЛИЧНЫЕ СООБЩЕНИЯ</span><MessageCircle size={14}/></div>
+          {user && <div className="dm-search"><Search size={14}/><input value={dmSearch} onChange={event => setDmSearch(event.target.value)} placeholder="Найти пользователя"/></div>}
+          {dmSearchResults.map(profile => <button key={profile.id} className={selectedDmUserId === profile.id ? "dm-contact selected" : "dm-contact"} onClick={() => {setSelectedDmUserId(profile.id);setSelectedChannelId("");setMobileMenu(false);}}>
+            <span className="dm-avatar">{(profile.display_name || profile.username || "U").slice(0,1).toUpperCase()}</span><span className="dm-contact-name">{profile.display_name || profile.username}</span>
+          </button>)}
+          {dmContacts.map(profile => <button key={profile.id} className={selectedDmUserId === profile.id ? "dm-contact selected" : "dm-contact"} onClick={() => {setSelectedDmUserId(profile.id);setSelectedChannelId("");setMobileMenu(false);}}>
+            <span className="dm-avatar">{(profile.display_name || profile.username || "U").slice(0,1).toUpperCase()}</span><span className="dm-contact-name">{profile.display_name || profile.username}</span>
+          </button>)}
+          {!dmContacts.length && !dmSearchResults.length && user && <p className="dm-empty">Найди пользователя, чтобы начать переписку.</p>}
+        </section>
         <div className="profile-panel">
           <div className="profile-avatar">{user ? (user.email?.slice(0,1).toUpperCase() ?? "U") : "N"}</div>
           <div className="profile-meta"><b>{user ? (user.user_metadata?.display_name ?? user.email) : "Гость NOVA"}</b><span>{user ? "В сети" : "Не авторизован"}</span></div>
@@ -266,10 +397,24 @@ export default function App() {
       <section className="chat-area">
         <header className="chat-topbar">
           <button className="mobile-menu-button" onClick={() => setMobileMenu(value => !value)}><Users size={19}/></button>
-          <div className="chat-channel-title">{channel?.channel_type === "voice" ? <Volume2 size={19}/> : <Hash size={19}/>}<b>{channel?.name ?? "Выбери канал"}</b><span className="topbar-separator"/><span className="channel-topic">{channel?.topic || "Пространство для общения в NOVA"}</span></div>
+          <div className="chat-channel-title">{selectedDmUserId ? <MessageCircle size={19}/> : channel?.channel_type === "voice" ? <Volume2 size={19}/> : <Hash size={19}/>}<b>{selectedDmUserId ? (selectedDmProfile?.display_name || selectedDmProfile?.username || "Личные сообщения") : (channel?.name ?? "Выбери канал")}</b><span className="topbar-separator"/><span className="channel-topic">{selectedDmUserId ? "Личная переписка · только участники могут читать сообщения" : (channel?.topic || "Пространство для общения в NOVA")}</span></div>
           <div className="chat-top-actions"><button title="Участники" onClick={() => setNotice("Участники сервера появятся в отдельной панели.")}><Users size={18}/></button><button title="Уведомления" onClick={() => setNotice("Уведомления будут добавлены следующим этапом.")}><Bell size={18}/></button></div>
         </header>
-        {channel?.channel_type === "voice" ? (
+        {selectedDmUserId && user ? (
+          <>
+            <div className="messages-scroll">
+              <div className="channel-welcome"><div className="welcome-hash"><MessageCircle size={27}/></div><h1>{selectedDmProfile?.display_name || selectedDmProfile?.username || "Личная переписка"}</h1><p>Это начало вашей личной переписки. Сообщения видны только вам двоим.</p></div>
+              {dmMessages.map(message => <article className="message-row" key={message.id}>
+                <div className={message.sender_id === user.id ? "message-avatar mine" : "message-avatar"}>{message.author.slice(0,1).toUpperCase()}</div>
+                <div className="message-content"><div className="message-heading"><b>{message.author}</b><time>{new Date(message.created_at).toLocaleString("ru-RU", {hour:"2-digit",minute:"2-digit",day:"2-digit",month:"short"})}</time></div><p>{message.content}</p></div>
+              </article>)}
+            </div>
+            <form className="composer" onSubmit={sendDirectMessage}>
+              <input value={dmDraft} onChange={event => setDmDraft(event.target.value)} placeholder={"Написать "+(selectedDmProfile?.display_name || selectedDmProfile?.username || "пользователю")+"…"} maxLength={4000}/>
+              <button className="send-button" type="submit" disabled={!dmDraft.trim() || dmBusy} title="Отправить"><Send size={17}/></button>
+            </form>
+          </>
+        ) : channel?.channel_type === "voice" ? (
           <div className="voice-placeholder"><div className="voice-art"><AudioLines size={38}/></div><h2>{channel.name}</h2><p>Голосовой транспорт WebRTC ещё не подключён.</p><button onClick={() => setNotice("Голосовые комнаты будут добавлены отдельным этапом.")}><Headphones size={17}/> Голосовой чат скоро</button></div>
         ) : (
           <>
