@@ -11,7 +11,8 @@ type ChannelRow = { id: string; server_id: string; name: string; channel_type: "
 type MessageRow = { id: string; channel_id: string; sender_id: string; content: string; created_at: string; edited_at: string | null };
 type MessageView = MessageRow & { author: string };
 type DirectMessageRow = { id: string; sender_id: string; recipient_id: string; content: string; created_at: string; read_at: string | null };
-type ProfileRow = { id: string; username: string; display_name: string | null; avatar_url?: string | null; status?: string | null; profile_frame?: string | null; is_verified?: boolean };\ntype VerificationRequest = { id:string; user_id:string; email:string; message:string; status:"pending"|"approved"|"rejected"; created_at:string };
+type ProfileRow = { id: string; username: string; display_name: string | null; avatar_url?: string | null; status?: string | null; profile_frame?: string | null; is_verified?: boolean };
+type VerificationRequest = { id:string; user_id:string; email:string; message:string; status:"pending"|"approved"|"rejected"; created_at:string };
 type VoicePresence = { user_id: string; name: string; avatar_url?: string | null; frame?: string | null; muted?: boolean };
 type VoiceRemote = { userId: string; stream: MediaStream };
 
