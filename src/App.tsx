@@ -13,7 +13,7 @@ type MessageView = MessageRow & { author: string };
 type DirectMessageRow = { id: string; sender_id: string; recipient_id: string; content: string; created_at: string; read_at: string | null };
 type ProfileRow = { id: string; username: string; display_name: string | null; avatar_url?: string | null; status?: string | null; profile_frame?: string | null; is_verified?: boolean };
 type VerificationRequest = { id:string; user_id:string; email:string; message:string; status:"pending"|"approved"|"rejected"; created_at:string };
-type VoicePresence = { user_id: string; name: string; avatar_url?: string | null; frame?: string | null; muted?: boolean };
+type VoicePresence = { user_id: string; name: string; avatar_url?: string | null; frame?: string | null; muted?: boolean; video?: boolean; screen?: boolean };
 type VoiceRemote = { userId: string; stream: MediaStream };
 
 function ProfileAvatar({ profile, label, className = "" }: { profile?: Partial<ProfileRow> | null; label: string; className?: string }) {
@@ -83,6 +83,11 @@ export default function App() {
   const [voiceRemoteStreams, setVoiceRemoteStreams] = useState<VoiceRemote[]>([]);
   const [voiceJoined, setVoiceJoined] = useState(false);
   const [voiceMuted, setVoiceMuted] = useState(false);
+  const [voiceCameraOn, setVoiceCameraOn] = useState(false);
+  const [voiceScreenSharing, setVoiceScreenSharing] = useState(false);
+  const [voiceSpeakerMuted, setVoiceSpeakerMuted] = useState(false);
+  const voiceScreenStreamRef = useRef<MediaStream|null>(null);
+  const voiceLocalVideoRef = useRef<HTMLVideoElement|null>(null);
   const voiceChannelRef = useRef<any>(null);
   const voiceLocalStreamRef = useRef<MediaStream | null>(null);
   const voicePeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
@@ -632,6 +637,81 @@ export default function App() {
     return pc;
   }
 
+
+  async function renegotiateVoicePeer(peerId: string, pc: RTCPeerConnection) {
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await sendVoiceSignal(peerId, "offer", offer);
+  }
+
+  async function toggleVoiceCamera() {
+    if (!voiceJoined || !voiceLocalStreamRef.current) return;
+    if (voiceCameraOn) {
+      voiceLocalStreamRef.current.getVideoTracks().forEach(track => { track.enabled = false; });
+      setVoiceCameraOn(false);
+      if (voiceChannelRef.current && user) await voiceChannelRef.current.track({
+        user_id:user.id,name:myProfile?.display_name||user.email?.split("@")[0]||"Пользователь",
+        avatar_url:myProfile?.avatar_url||null,frame:myProfile?.profile_frame||"aurora",muted:voiceMuted,video:false,screen:voiceScreenSharing
+      });
+      return;
+    }
+    try {
+      const camera = await navigator.mediaDevices.getUserMedia({video:true,audio:false});
+      const track = camera.getVideoTracks()[0];
+      if (!track) return;
+      const existing = voiceLocalStreamRef.current.getVideoTracks()[0];
+      if (existing) { existing.stop(); voiceLocalStreamRef.current.removeTrack(existing); }
+      voiceLocalStreamRef.current.addTrack(track);
+      for (const [peerId,pc] of voicePeersRef.current.entries()) {
+        const sender=pc.getSenders().find(item=>item.track?.kind==="video");
+        if(sender) await sender.replaceTrack(track);
+        else { pc.addTrack(track,voiceLocalStreamRef.current); await renegotiateVoicePeer(peerId,pc); }
+      }
+      setVoiceCameraOn(true);
+      if(voiceLocalVideoRef.current) voiceLocalVideoRef.current.srcObject=voiceLocalStreamRef.current;
+      if (voiceChannelRef.current && user) await voiceChannelRef.current.track({
+        user_id:user.id,name:myProfile?.display_name||user.email?.split("@")[0]||"Пользователь",
+        avatar_url:myProfile?.avatar_url||null,frame:myProfile?.profile_frame||"aurora",muted:voiceMuted,video:true,screen:voiceScreenSharing
+      });
+    } catch(error:any) { setNotice("Не удалось включить камеру: "+(error?.message||"проверь разрешение браузера")); }
+  }
+
+  async function toggleVoiceScreenShare() {
+    if (!voiceJoined || !voiceLocalStreamRef.current) return;
+    try {
+      if (voiceScreenSharing) {
+        voiceScreenStreamRef.current?.getTracks().forEach(track=>track.stop());
+        voiceScreenStreamRef.current=null;
+        const cameraTrack=voiceCameraOn?voiceLocalStreamRef.current.getVideoTracks()[0]:null;
+        for(const pc of voicePeersRef.current.values()) {
+          const sender=pc.getSenders().find(item=>item.track?.kind==="video");
+          if(sender) await sender.replaceTrack(cameraTrack||null);
+        }
+        setVoiceScreenSharing(false);
+        if(voiceLocalVideoRef.current) voiceLocalVideoRef.current.srcObject=voiceLocalStreamRef.current;
+      } else {
+        if(!navigator.mediaDevices?.getDisplayMedia){setNotice("Демонстрация экрана не поддерживается этим браузером.");return;}
+        const display=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+        const track=display.getVideoTracks()[0];
+        if(!track)return;
+        voiceScreenStreamRef.current=display;
+        for(const [peerId,pc] of voicePeersRef.current.entries()) {
+          const sender=pc.getSenders().find(item=>item.track?.kind==="video");
+          if(sender) await sender.replaceTrack(track);
+          else {pc.addTrack(track,voiceLocalStreamRef.current);await renegotiateVoicePeer(peerId,pc);}
+        }
+        setVoiceScreenSharing(true);
+        if(voiceLocalVideoRef.current) voiceLocalVideoRef.current.srcObject=display;
+        track.onended=()=>{if(voiceScreenSharing)void toggleVoiceScreenShare();};
+      }
+      if(voiceChannelRef.current && user) await voiceChannelRef.current.track({
+        user_id:user.id,name:myProfile?.display_name||user.email?.split("@")[0]||"Пользователь",
+        avatar_url:myProfile?.avatar_url||null,frame:myProfile?.profile_frame||"aurora",muted:voiceMuted,
+        video:voiceCameraOn,screen:!voiceScreenSharing
+      });
+    } catch(error:any) { setNotice("Не удалось поделиться экраном: "+(error?.message||"доступ отменён")); }
+  }
+
   async function joinVoiceRoom() {
     if (!user || !channel || channel.channel_type !== "voice" || voiceJoined) return;
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -698,7 +778,7 @@ export default function App() {
             name: myProfile?.display_name || user.email?.split("@")[0] || "Пользователь",
             avatar_url: myProfile?.avatar_url || null,
             frame: myProfile?.profile_frame || "aurora",
-            muted: false
+            muted: false, video: voiceCameraOn, screen: voiceScreenSharing
           });
           setVoiceJoined(true);
           setVoiceMuted(false);
@@ -725,7 +805,7 @@ export default function App() {
         name: myProfile?.display_name || user.email?.split("@")[0] || "Пользователь",
         avatar_url: myProfile?.avatar_url || null,
         frame: myProfile?.profile_frame || "aurora",
-        muted: next
+        muted: next, video: voiceCameraOn, screen: voiceScreenSharing
       });
     }
   }
@@ -742,6 +822,9 @@ export default function App() {
     voicePendingIceRef.current.clear();
     voiceLocalStreamRef.current?.getTracks().forEach(track => track.stop());
     voiceLocalStreamRef.current = null;
+    voiceScreenStreamRef.current?.getTracks().forEach(track=>track.stop());
+    voiceScreenStreamRef.current=null;
+    setVoiceCameraOn(false);setVoiceScreenSharing(false);setVoiceSpeakerMuted(false);
     setVoiceRemoteStreams([]);
     setVoiceParticipants([]);
     setVoiceJoined(false);
@@ -1055,13 +1138,20 @@ export default function App() {
               </div>)}
               {!voiceParticipants.length && <div className="voice-empty">Пока никого нет. Стань первым участником!</div>}
             </div>
+            <div className="voice-media-grid">
+              {voiceCameraOn||voiceScreenSharing ? <div className="voice-local-preview"><video autoPlay playsInline muted ref={element=>{voiceLocalVideoRef.current=element;if(element)element.srcObject=voiceScreenStreamRef.current||voiceLocalStreamRef.current;}}/><small>{voiceScreenSharing?"Твой экран":"Твоя камера"}</small></div> : null}
+              {voiceRemoteStreams.filter(item=>item.stream.getVideoTracks().length>0).map(item=><div className="voice-local-preview" key={"video-"+item.userId}><video autoPlay playsInline muted={voiceSpeakerMuted} ref={element=>{if(element && element.srcObject!==item.stream)element.srcObject=item.stream;}}/><small>{voiceParticipants.find(p=>p.user_id===item.userId)?.name||"Участник"}</small></div>)}
+            </div>
             <div className="voice-controls">
               {!voiceJoined ? <button className="voice-join" disabled={!user} onClick={()=>void joinVoiceRoom()}><Headphones size={17}/> Подключиться</button> : <>
                 <button className={voiceMuted?"voice-control muted":"voice-control"} onClick={()=>void toggleVoiceMute()}>{voiceMuted?<MicOff size={18}/>:<Mic size={18}/>} {voiceMuted?"Включить микрофон":"Выключить микрофон"}</button>
+                <button className={voiceCameraOn?"voice-control":"voice-control muted"} onClick={()=>void toggleVoiceCamera()}>{voiceCameraOn?<Camera size={18}/>:<Camera size={18}/>} {voiceCameraOn?"Камера вкл.":"Включить камеру"}</button>
+                <button className={voiceScreenSharing?"voice-control active":"voice-control"} onClick={()=>void toggleVoiceScreenShare()}><ScreenShare size={18}/> {voiceScreenSharing?"Остановить экран":"Экран"}</button>
+                <button className={voiceSpeakerMuted?"voice-control muted":"voice-control"} onClick={()=>setVoiceSpeakerMuted(value=>!value)}>{voiceSpeakerMuted?<VolumeX size={18}/>:<Volume2 size={18}/>} {voiceSpeakerMuted?"Включить звук":"Отключить звук"}</button>
                 <button className="voice-leave" onClick={()=>void leaveVoiceRoom()}><Phone size={17}/> Выйти</button>
               </>}
             </div>
-            <div className="voice-audio-streams">{voiceRemoteStreams.map(item=><audio key={item.userId} autoPlay playsInline ref={element=>{if(element && element.srcObject!==item.stream) element.srcObject=item.stream;}} />)}</div>
+            <div className="voice-audio-streams">{voiceRemoteStreams.map(item=><audio key={item.userId} autoPlay playsInline muted={voiceSpeakerMuted} ref={element=>{if(element && element.srcObject!==item.stream) element.srcObject=item.stream;}} />)}</div>
           </div>
         ) : (
           <>
