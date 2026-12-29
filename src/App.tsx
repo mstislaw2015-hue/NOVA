@@ -59,6 +59,22 @@ export default function App() {
   const remoteVideoRef = useRef<HTMLVideoElement|null>(null);
 
   const user = session?.user ?? null;
+  const [isPlatformOwner, setIsPlatformOwner] = useState(false);
+  const [showOwnerPanel, setShowOwnerPanel] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadPlatformRole() {
+      if (!user) { setIsPlatformOwner(false); return; }
+      const { data, error } = await supabase.from("platform_roles").select("role").eq("user_id", user.id).maybeSingle();
+      if (!cancelled) {
+        setIsPlatformOwner(!error && data?.role === "owner");
+        if (error) console.warn("Не удалось проверить роль NOVA:", error.message);
+      }
+    }
+    void loadPlatformRole();
+    return () => { cancelled = true; };
+  }, [user?.id]);
   const server = servers.find(item => item.id === selectedServerId) ?? servers[0];
   const serverChannels = useMemo(
     () => channels.filter(item => item.server_id === server?.id),
@@ -578,7 +594,7 @@ export default function App() {
         <header className="chat-topbar">
           <button className="mobile-menu-button" onClick={() => setMobileMenu(value => !value)}><Users size={19}/></button>
           <div className="chat-channel-title">{selectedDmUserId ? <MessageCircle size={19}/> : channel?.channel_type === "voice" ? <Volume2 size={19}/> : <Hash size={19}/>}<b>{selectedDmUserId ? (selectedDmProfile?.display_name || selectedDmProfile?.username || "Личные сообщения") : (channel?.name ?? "Выбери канал")}</b><span className="topbar-separator"/><span className="channel-topic">{selectedDmUserId ? "Личная переписка · только участники могут читать сообщения" : (channel?.topic || "Пространство для общения в NOVA")}</span></div>
-          <div className="chat-top-actions">{selectedDmUserId && <><button title="Аудиозвонок" onClick={()=>void startCall("audio")}><Phone size={18}/></button><button title="Видеозвонок" onClick={()=>void startCall("video")}><Video size={18}/></button></>}<button title="Пригласить на сервер" onClick={()=>void createInvite()}><Link2 size={18}/></button><button title="Вступить по приглашению" onClick={()=>{setInviteUrl("");setInviteModal(true);}}><UserPlus size={18}/></button><button title="Участники" onClick={() => setNotice("Участники сервера появятся в отдельной панели.")}><Users size={18}/></button><button title="Уведомления" onClick={() => setNotice("Уведомления будут добавлены следующим этапом.")}><Bell size={18}/></button></div>
+          <div className="chat-top-actions">{isPlatformOwner && <button title="Панель владельца" onClick={() => setShowOwnerPanel(true)}><Shield size={18}/></button>}{selectedDmUserId && <><button title="Аудиозвонок" onClick={()=>void startCall("audio")}><Phone size={18}/></button><button title="Видеозвонок" onClick={()=>void startCall("video")}><Video size={18}/></button></>}<button title="Пригласить на сервер" onClick={()=>void createInvite()}><Link2 size={18}/></button><button title="Вступить по приглашению" onClick={()=>{setInviteUrl("");setInviteModal(true);}}><UserPlus size={18}/></button><button title="Участники" onClick={() => setNotice("Участники сервера появятся в отдельной панели.")}><Users size={18}/></button><button title="Уведомления" onClick={() => setNotice("Уведомления будут добавлены следующим этапом.")}><Bell size={18}/></button></div>
         </header>
         {selectedDmUserId && user ? (
           <>
@@ -622,6 +638,7 @@ export default function App() {
       </section>
 
 
+      {showOwnerPanel && isPlatformOwner && <div className="modal-shade" onMouseDown={event=>{if(event.target===event.currentTarget)setShowOwnerPanel(false);}}><div className="nova-modal"><button className="modal-close" onClick={()=>setShowOwnerPanel(false)}><X size={19}/></button><div className="modal-mark"><Shield size={22}/></div><div className="modal-kicker">NOVA PLATFORM</div><h2>Панель владельца</h2><p>Управление платформой NOVA. Эта панель доступна только аккаунтам с защищённой ролью владельца.</p><div className="owner-info-row"><span>Роль</span><b>Владелец платформы</b></div><div className="owner-info-row"><span>Аккаунт</span><b>{user?.email}</b></div><div className="owner-info-row"><span>Статус</span><b>Подтверждён</b></div><button className="modal-primary" onClick={()=>setShowOwnerPanel(false)}>Закрыть</button></div></div>}
       {inviteModal && <div className="modal-shade" onMouseDown={event=>{if(event.target===event.currentTarget)setInviteModal(false);}}><div className="nova-modal"><button className="modal-close" onClick={()=>setInviteModal(false)}><X size={19}/></button><div className="modal-mark"><Link2 size={22}/></div><h2>Приглашение в NOVA</h2><p>Создай ссылку для текущего сервера или вставь приглашение, чтобы присоединиться.</p>{inviteUrl ? <><input readOnly value={inviteUrl}/><button className="modal-primary" onClick={()=>{void navigator.clipboard.writeText(inviteUrl);setNotice("Ссылка скопирована.");}}>Скопировать ссылку</button></> : <><form onSubmit={joinInvite}><label>Ссылка или код приглашения<input value={inviteToken} onChange={e=>setInviteToken(e.target.value)} placeholder="Вставь ссылку или код"/></label><button className="modal-primary" type="submit" disabled={!inviteToken.trim()}>Присоединиться</button></form><button className="modal-primary" onClick={()=>void createInvite()} disabled={!server}>Создать ссылку текущего сервера</button></>}</div></div>}
       {showCreate && <div className="modal-shade" onMouseDown={event => {if (event.target === event.currentTarget) setShowCreate(false);}}><form className="nova-modal" onSubmit={createServer}>
         <button type="button" className="modal-close" onClick={() => setShowCreate(false)}><X size={19}/></button><div className="modal-mark"><Plus size={23}/></div><h2>Создать сервер</h2><p>Сервер сохранится в облаке и будет доступен после входа в аккаунт.</p>
