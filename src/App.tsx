@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AudioLines, Bell, ChevronDown, Hash, Headphones, LogOut, Plus,
-  Search, Send, Settings, Shield, Users, Volume2, X, MessageCircle, UserPlus, UserCheck, Paperclip, Link2, Phone, Video, Mic, MicOff, Sparkles, Camera
+  Search, Send, Shield, Users, Volume2, X, MessageCircle, UserPlus, UserCheck, Paperclip, Link2, Phone, Video, Mic, MicOff, Sparkles, Camera
 } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import type { Session } from "@supabase/supabase-js";
@@ -786,7 +786,7 @@ export default function App() {
         </button>)}
         {user && <button className="server-add" title="Создать сервер" onClick={() => setShowCreate(true)}><Plus size={20}/></button>}
         <div className="rail-spacer"/>
-        <button className="rail-tool" title="Настройки" onClick={() => setNotice("Настройки профиля появятся в следующем обновлении.")}><Settings size={19}/></button>
+        <button className="rail-tool" title="Настроить профиль" onClick={() => setShowProfile(true)}><Camera size={19}/></button>
       </aside>
 
       <aside className={mobileMenu ? "channel-sidebar mobile-open" : "channel-sidebar"}>
