@@ -60,3 +60,15 @@
 @media(max-width:1050px){.member-sidebar{display:none}}
 @media(max-width:720px){.server-rail{width:58px;flex-basis:58px}.channel-sidebar{width:220px;flex-basis:220px}.channel-topic,.topbar-separator{display:none}}
 @media(max-width:560px){.channel-sidebar{display:none;position:absolute;z-index:8;left:58px;top:0;bottom:0;width:250px;box-shadow:15px 0 45px #0008}.channel-sidebar.mobile-open{display:flex}.chat-topbar{padding:0 10px}.mobile-menu-button{display:block}.chat-top-actions{gap:7px}.chat-top-actions button:nth-child(3){display:none}.messages-scroll{padding:18px 14px}.composer{margin:0 10px 10px}.connection-notice{font-size:8px}.preview-tag{display:none}}
+
+/* Direct messages */
+.dm-sidebar-section{padding:8px 9px 12px;border-top:1px solid #ffffff0b;max-height:38%;overflow:auto}
+.dm-sidebar-section .channel-group-title{padding-top:6px}
+.dm-search{height:32px;margin:2px 0 7px;border-radius:7px;background:#11121b;display:flex;align-items:center;gap:7px;padding:0 8px;color:#777b91}
+.dm-search input{min-width:0;width:100%;border:0;outline:0;background:transparent;color:#eee;font:inherit;font-size:10px}
+.dm-search input::placeholder{color:#6d7188}
+.dm-contact{height:36px;width:100%;display:flex;align-items:center;gap:9px;border:0;border-radius:7px;background:transparent;color:#aaaec1;padding:3px 7px;text-align:left}
+.dm-contact:hover,.dm-contact.selected{background:#302b49;color:#e4ddff}
+.dm-avatar{width:25px;height:25px;border-radius:50%;display:grid;place-items:center;flex:0 0 25px;background:#4e5f83;color:#fff;font-size:10px;font-weight:750}
+.dm-contact-name{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dm-empty{font-size:9px;line-height:1.5;color:#74788e;padding:4px 6px}
