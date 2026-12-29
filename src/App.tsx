@@ -116,6 +116,17 @@ export default function App() {
   }, [user?.id, myProfile?.display_name, myProfile?.avatar_url, myProfile?.profile_frame]);
   const [isPlatformOwner, setIsPlatformOwner] = useState(false);
   const [showOwnerPanel, setShowOwnerPanel] = useState(false);
+  const [ownerTab, setOwnerTab] = useState<"overview"|"users"|"servers"|"announcements"|"settings">("overview");
+  const [ownerStats, setOwnerStats] = useState<Record<string, number>>({});
+  const [ownerUsers, setOwnerUsers] = useState<ProfileRow[]>([]);
+  const [ownerServers, setOwnerServers] = useState<ServerRow[]>([]);
+  const [ownerAnnouncements, setOwnerAnnouncements] = useState<{id:string;title:string;body:string;is_published:boolean;created_at:string}[]>([]);
+  const [ownerSearch, setOwnerSearch] = useState("");
+  const [announcementTitle, setAnnouncementTitle] = useState("");
+  const [announcementBody, setAnnouncementBody] = useState("");
+  const [ownerLoading, setOwnerLoading] = useState(false);
+  const [ownerBusy, setOwnerBusy] = useState(false);
+
 
   useEffect(() => {
     let cancelled = false;
@@ -130,6 +141,56 @@ export default function App() {
     void loadPlatformRole();
     return () => { cancelled = true; };
   }, [user?.id]);
+
+  const loadOwnerDashboard = useCallback(async () => {
+    if (!user || !isPlatformOwner) return;
+    setOwnerLoading(true);
+    const [stats, users, communities, announcements] = await Promise.all([
+      supabase.rpc("get_nova_owner_stats"),
+      supabase.from("profiles").select("id,username,display_name,avatar_url,status,created_at").order("created_at", { ascending: false }).limit(100),
+      supabase.from("servers").select("id,name,description,owner_id,created_at").order("created_at", { ascending: false }).limit(100),
+      supabase.from("platform_announcements").select("id,title,body,is_published,created_at").order("created_at", { ascending: false }).limit(30)
+    ]);
+    if (stats.error) setNotice("Не удалось загрузить статистику: " + stats.error.message);
+    else setOwnerStats(stats.data || {});
+    if (users.error) setNotice("Не удалось загрузить пользователей: " + users.error.message);
+    else setOwnerUsers((users.data || []) as ProfileRow[]);
+    if (communities.error) setNotice("Не удалось загрузить сообщества: " + communities.error.message);
+    else setOwnerServers((communities.data || []) as ServerRow[]);
+    if (announcements.error) setNotice("Не удалось загрузить объявления: " + announcements.error.message);
+    else setOwnerAnnouncements((announcements.data || []) as any[]);
+    setOwnerLoading(false);
+  }, [user?.id, isPlatformOwner]);
+
+  useEffect(() => {
+    if (showOwnerPanel && isPlatformOwner) void loadOwnerDashboard();
+  }, [showOwnerPanel, isPlatformOwner, loadOwnerDashboard]);
+
+  async function publishOwnerAnnouncement(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user || !isPlatformOwner) return;
+    const title = announcementTitle.trim();
+    const body = announcementBody.trim();
+    if (!title || !body) return;
+    setOwnerBusy(true);
+    const { error } = await supabase.from("platform_announcements").insert({
+      title, body, is_published: true, created_by: user.id
+    });
+    setOwnerBusy(false);
+    if (error) { setNotice("Не удалось опубликовать объявление: " + error.message); return; }
+    setAnnouncementTitle(""); setAnnouncementBody("");
+    setNotice("Объявление опубликовано для пользователей NOVA.");
+    await loadOwnerDashboard();
+  }
+
+  async function toggleOwnerAnnouncement(item: {id:string;is_published:boolean}) {
+    if (!isPlatformOwner) return;
+    const { error } = await supabase.from("platform_announcements")
+      .update({ is_published: !item.is_published }).eq("id", item.id);
+    if (error) { setNotice("Не удалось изменить объявление: " + error.message); return; }
+    await loadOwnerDashboard();
+  }
+
   const server = servers.find(item => item.id === selectedServerId) ?? servers[0];
   const serverChannels = useMemo(
     () => channels.filter(item => item.server_id === server?.id),
@@ -910,7 +971,50 @@ export default function App() {
         <div className="frame-picker">{[{id:"aurora",name:"Аврора"},{id:"neon",name:"Неон"},{id:"gold",name:"Золото"},{id:"prism",name:"Призма"},{id:"ruby",name:"Рубин"}].map(frame => <button type="button" key={frame.id} className={profileFrameDraft===frame.id?"frame-option selected":"frame-option"} onClick={()=>setProfileFrameDraft(frame.id)}><span className={"frame-swatch frame-"+frame.id}/>{frame.name}</button>)}</div>
         <button className="modal-primary" onClick={() => void saveProfile()}>Сохранить профиль <span>→</span></button>
       </div></div>}
-      {showOwnerPanel && isPlatformOwner && <div className="modal-shade" onMouseDown={event=>{if(event.target===event.currentTarget)setShowOwnerPanel(false);}}><div className="nova-modal"><button className="modal-close" onClick={()=>setShowOwnerPanel(false)}><X size={19}/></button><div className="modal-mark"><Shield size={22}/></div><div className="modal-kicker">NOVA PLATFORM</div><h2>Панель владельца</h2><p>Управление платформой NOVA. Эта панель доступна только аккаунтам с защищённой ролью владельца.</p><div className="owner-info-row"><span>Роль</span><b>Владелец платформы</b></div><div className="owner-info-row"><span>Аккаунт</span><b>{user?.email}</b></div><div className="owner-info-row"><span>Статус</span><b>Подтверждён</b></div><button className="modal-primary" onClick={()=>setShowOwnerPanel(false)}>Закрыть</button></div></div>}
+      {showOwnerPanel && isPlatformOwner && <div className="modal-shade owner-shade" onMouseDown={event=>{if(event.target===event.currentTarget)setShowOwnerPanel(false);}}>
+        <div className="nova-modal owner-dashboard-modal">
+          <button className="modal-close" onClick={()=>setShowOwnerPanel(false)}><X size={19}/></button>
+          <div className="owner-dashboard-head"><div className="modal-mark"><Shield size={22}/></div><div><div className="modal-kicker">NOVA CONTROL CENTER</div><h2>Панель владельца</h2><p>{user?.email} · полный доступ</p></div><button className="owner-refresh" onClick={()=>void loadOwnerDashboard()} title="Обновить"><icon name="refresh-cw" size={17}/></button></div>
+          <div className="owner-tabs">
+            {([{id:"overview",label:"Обзор",icon:"layout-dashboard"},{id:"users",label:"Пользователи",icon:"users"},{id:"servers",label:"Сообщества",icon:"messages-square"},{id:"announcements",label:"Объявления",icon:"megaphone"},{id:"settings",label:"Система",icon:"settings"}] as const).map(tab=><button key={tab.id} className={ownerTab===tab.id?"owner-tab active":"owner-tab"} onClick={()=>setOwnerTab(tab.id)}><icon name={tab.icon} size={15}/>{tab.label}</button>)}
+          </div>
+          <div className="owner-dashboard-content">
+            {ownerLoading && <div className="owner-loading"><span className="owner-spinner"/> Обновляем данные NOVA…</div>}
+            {ownerTab==="overview" && <>
+              <div className="owner-welcome"><small>ПАНЕЛЬ УПРАВЛЕНИЯ</small><h3>Всё под контролем.</h3><p>Основные показатели платформы в одном месте.</p></div>
+              <div className="owner-stat-grid">
+                {[{key:"users",label:"Пользователи",icon:"users"},{key:"servers",label:"Сообщества",icon:"messages-square"},{key:"channels",label:"Каналы",icon:"hash"},{key:"messages",label:"Сообщения",icon:"message-circle"},{key:"voice_channels",label:"Голосовые",icon:"headphones"},{key:"announcements",label:"Объявления",icon:"megaphone"}].map(item=><div className="owner-stat-card" key={item.key}><span><icon name={item.icon} size={17}/></span><b>{(ownerStats[item.key] ?? 0).toLocaleString("ru-RU")}</b><small>{item.label}</small></div>)}
+              </div>
+              <div className="owner-info-row"><span>Владелец</span><b>{user?.email}</b></div><div className="owner-info-row"><span>Проверка доступа</span><b className="owner-ok">Защищённая роль подтверждена</b></div>
+              <button className="owner-action-wide" onClick={()=>setOwnerTab("announcements")}><icon name="megaphone" size={16}/> Опубликовать новость <span>→</span></button>
+            </>}
+            {ownerTab==="users" && <>
+              <div className="owner-section-heading"><h3>Пользователи</h3><span>{ownerUsers.length} последних профилей</span></div>
+              <input className="owner-search" value={ownerSearch} onChange={event=>setOwnerSearch(event.target.value)} placeholder="Поиск по имени или username…"/>
+              <div className="owner-list">{ownerUsers.filter(p=>(p.display_name||"").toLowerCase().includes(ownerSearch.toLowerCase())||(p.username||"").toLowerCase().includes(ownerSearch.toLowerCase())).map(p=><div className="owner-list-row" key={p.id}><ProfileAvatar profile={p} label={p.display_name||p.username}/><span><b>{p.display_name||p.username}</b><small>@{p.username} · {p.id.slice(0,8)}…</small></span><em className={p.status==="online"?"owner-status online":"owner-status"}>{p.status||"offline"}</em></div>)}</div>
+            </>}
+            {ownerTab==="servers" && <>
+              <div className="owner-section-heading"><h3>Сообщества</h3><span>{ownerServers.length} последних</span></div>
+              <div className="owner-list">{ownerServers.map(item=><div className="owner-list-row" key={item.id}><span className="owner-server-mark">{item.name.slice(0,1).toUpperCase()}</span><span><b>{item.name}</b><small>{item.description||"Без описания"} · ID {item.id.slice(0,8)}…</small></span><em>Сообщество</em></div>)}</div>
+            </>}
+            {ownerTab==="announcements" && <>
+              <div className="owner-section-heading"><h3>Объявления платформы</h3><span>Публикации для всех</span></div>
+              <form className="owner-announcement-form" onSubmit={publishOwnerAnnouncement}><label>Заголовок<input value={announcementTitle} onChange={event=>setAnnouncementTitle(event.target.value)} maxLength={100} placeholder="Например: Обновление NOVA"/></label><label>Текст объявления<textarea value={announcementBody} onChange={event=>setAnnouncementBody(event.target.value)} maxLength={1000} rows={3} placeholder="Напиши новость для пользователей…"/></label><button className="modal-primary" disabled={ownerBusy||!announcementTitle.trim()||!announcementBody.trim()}>{ownerBusy?"Публикуем…":"Опубликовать объявление"} <span>→</span></button></form>
+              <div className="owner-list">{ownerAnnouncements.map(item=><div className="owner-announcement-row" key={item.id}><div><b>{item.title}</b><p>{item.body}</p><small>{new Date(item.created_at).toLocaleString("ru-RU")}</small></div><button className={item.is_published?"owner-published":"owner-unpublished"} onClick={()=>void toggleOwnerAnnouncement(item)}>{item.is_published?"Опубликовано":"Скрыто"}</button></div>)}</div>
+            </>}
+            {ownerTab==="settings" && <>
+              <div className="owner-section-heading"><h3>Состояние системы</h3><span>Техническая информация</span></div>
+              <div className="owner-system-row"><span><i/> Авторизация Supabase</span><b>Подключена</b></div>
+              <div className="owner-system-row"><span><i/> База данных</span><b>Подключена</b></div>
+              <div className="owner-system-row"><span><i/> Облачные профили</span><b>Активны</b></div>
+              <div className="owner-system-row"><span><i/> Голосовые комнаты</span><b>WebRTC / Realtime</b></div>
+              <div className="owner-system-row"><span><i/> Роль владельца</span><b>Подтверждена</b></div>
+              <p className="owner-settings-note">Секретные ключи и пароли не отображаются в панели. Изменение инфраструктурных настроек выполняется отдельно, чтобы случайно не отключить платформу.</p>
+            </>}
+          </div>
+          <div className="owner-dashboard-footer"><span><i/> NOVA CONTROL CENTER</span><button onClick={()=>setShowOwnerPanel(false)}>Закрыть панель</button></div>
+        </div>
+      </div>}
       {inviteModal && <div className="modal-shade" onMouseDown={event=>{if(event.target===event.currentTarget)setInviteModal(false);}}><div className="nova-modal"><button className="modal-close" onClick={()=>setInviteModal(false)}><X size={19}/></button><div className="modal-mark"><Link2 size={22}/></div><h2>Приглашение в NOVA</h2><p>Создай ссылку для текущего сервера или вставь приглашение, чтобы присоединиться.</p>{inviteUrl ? <><input readOnly value={inviteUrl}/><button className="modal-primary" onClick={()=>{void navigator.clipboard.writeText(inviteUrl);setNotice("Ссылка скопирована.");}}>Скопировать ссылку</button></> : <><form onSubmit={joinInvite}><label>Ссылка или код приглашения<input value={inviteToken} onChange={e=>setInviteToken(e.target.value)} placeholder="Вставь ссылку или код"/></label><button className="modal-primary" type="submit" disabled={!inviteToken.trim()}>Присоединиться</button></form><button className="modal-primary" onClick={()=>void createInvite()} disabled={!server}>Создать ссылку текущего сервера</button></>}</div></div>}
       {showCreate && <div className="modal-shade" onMouseDown={event => {if (event.target === event.currentTarget) setShowCreate(false);}}><form className="nova-modal" onSubmit={createServer}>
         <button type="button" className="modal-close" onClick={() => setShowCreate(false)}><X size={19}/></button><div className="modal-mark"><Plus size={23}/></div><h2>Создать сервер</h2><p>Сервер сохранится в облаке и будет доступен после входа в аккаунт.</p>
