@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AudioLines, Bell, ChevronDown, Hash, Headphones, LogOut, Plus,
+  AudioLines, Bell, Hash, Headphones, LogOut, Plus,
   Search, Send, Settings, Shield, Users, Volume2, X, MessageCircle, UserPlus, UserCheck, Paperclip, Link2, Phone, Video, Mic, MicOff, ScreenShare, VolumeX, Sparkles, Camera, RefreshCw, LayoutDashboard, MessagesSquare, Megaphone, BadgeCheck
 } from "lucide-react";
 import { supabase } from "./lib/supabase";
