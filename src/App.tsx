@@ -420,6 +420,160 @@ export default function App() {
     }catch(error:any){setNotice("Не удалось принять звонок: "+(error?.message||"ошибка устройства"));await stopCall(false);}
   }
 
+  async function sendVoiceSignal(to: string, kind: string, data: unknown) {
+    const room = voiceChannelRef.current;
+    if (room) await room.send({ type: "broadcast", event: "signal", payload: { from: user?.id, to, kind, data } });
+  }
+
+  async function ensureVoicePeer(peerId: string, initiator: boolean): Promise<RTCPeerConnection | null> {
+    if (!user || !voiceLocalStreamRef.current) return null;
+    const existing = voicePeersRef.current.get(peerId);
+    if (existing) return existing;
+    const pc = new RTCPeerConnection({ iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" }
+    ] });
+    voicePeersRef.current.set(peerId, pc);
+    voiceLocalStreamRef.current.getTracks().forEach(track => pc.addTrack(track, voiceLocalStreamRef.current!));
+    pc.onicecandidate = event => {
+      if (event.candidate) void sendVoiceSignal(peerId, "ice", event.candidate.toJSON());
+    };
+    pc.ontrack = event => {
+      const stream = event.streams[0];
+      if (stream) setVoiceRemoteStreams(current => current.some(item => item.userId === peerId)
+        ? current.map(item => item.userId === peerId ? { userId: peerId, stream } : item)
+        : [...current, { userId: peerId, stream }]);
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "failed" || pc.connectionState === "closed") {
+        voicePeersRef.current.delete(peerId);
+        setVoiceRemoteStreams(current => current.filter(item => item.userId !== peerId));
+      }
+    };
+    if (initiator) {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await sendVoiceSignal(peerId, "offer", offer);
+    }
+    return pc;
+  }
+
+  async function joinVoiceRoom() {
+    if (!user || !channel || channel.channel_type !== "voice" || voiceJoined) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setNotice("Браузер не поддерживает доступ к микрофону. Открой NOVA через HTTPS.");
+      return;
+    }
+    try {
+      setNotice("Запрашиваем доступ к микрофону…");
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      voiceLocalStreamRef.current = stream;
+      const room = supabase.channel("nova-voice:" + channel.id, {
+        config: { private: true, presence: { key: user.id } }
+      });
+      voiceChannelRef.current = room;
+      room.on("presence", { event: "sync" }, () => {
+        const state = room.presenceState<VoicePresence>();
+        const people = Object.values(state).flat();
+        setVoiceParticipants(people);
+        const activeIds = new Set(people.map(person => person.user_id));
+        for (const [peerId, pc] of voicePeersRef.current.entries()) {
+          if (!activeIds.has(peerId)) { pc.close(); voicePeersRef.current.delete(peerId); }
+        }
+        for (const person of people) {
+          if (person.user_id !== user.id && user.id.localeCompare(person.user_id) < 0) {
+            void ensureVoicePeer(person.user_id, true).catch(error => setNotice("Не удалось подключить участника: " + String(error)));
+          }
+        }
+      });
+      room.on("broadcast", { event: "signal" }, async ({ payload }: any) => {
+        if (!payload || payload.to !== user.id || !payload.from) return;
+        const peerId = String(payload.from);
+        try {
+          if (payload.kind === "offer") {
+            const pc = await ensureVoicePeer(peerId, false);
+            if (!pc) return;
+            await pc.setRemoteDescription(payload.data);
+            const pending = voicePendingIceRef.current.get(peerId) || [];
+            for (const candidate of pending) await pc.addIceCandidate(candidate);
+            voicePendingIceRef.current.delete(peerId);
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            await sendVoiceSignal(peerId, "answer", answer);
+          } else if (payload.kind === "answer") {
+            const pc = voicePeersRef.current.get(peerId);
+            if (!pc) return;
+            await pc.setRemoteDescription(payload.data);
+            const pending = voicePendingIceRef.current.get(peerId) || [];
+            for (const candidate of pending) await pc.addIceCandidate(candidate);
+            voicePendingIceRef.current.delete(peerId);
+          } else if (payload.kind === "ice") {
+            const pc = voicePeersRef.current.get(peerId);
+            if (pc?.remoteDescription) await pc.addIceCandidate(payload.data);
+            else voicePendingIceRef.current.set(peerId, [...(voicePendingIceRef.current.get(peerId) || []), payload.data]);
+          }
+        } catch (error) {
+          console.warn("NOVA voice signal:", error);
+          setNotice("Проблема соединения с участником. Попробуй переподключиться.");
+        }
+      });
+      room.subscribe(async (status: string) => {
+        if (status === "SUBSCRIBED") {
+          await room.track({
+            user_id: user.id,
+            name: myProfile?.display_name || user.email?.split("@")[0] || "Пользователь",
+            avatar_url: myProfile?.avatar_url || null,
+            frame: myProfile?.profile_frame || "aurora",
+            muted: false
+          });
+          setVoiceJoined(true);
+          setVoiceMuted(false);
+          setNotice("Ты в голосовой комнате " + channel.name + ".");
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          setNotice("Не удалось подключиться к голосовой комнате. Проверь доступ участников.");
+          await leaveVoiceRoom();
+        }
+      });
+    } catch (error: any) {
+      voiceLocalStreamRef.current?.getTracks().forEach(track => track.stop());
+      voiceLocalStreamRef.current = null;
+      setNotice("Не удалось включить микрофон: " + (error?.message || "проверь разрешение браузера"));
+    }
+  }
+
+  async function toggleVoiceMute() {
+    const next = !voiceMuted;
+    voiceLocalStreamRef.current?.getAudioTracks().forEach(track => { track.enabled = !next; });
+    setVoiceMuted(next);
+    if (voiceChannelRef.current && user) {
+      await voiceChannelRef.current.track({
+        user_id: user.id,
+        name: myProfile?.display_name || user.email?.split("@")[0] || "Пользователь",
+        avatar_url: myProfile?.avatar_url || null,
+        frame: myProfile?.profile_frame || "aurora",
+        muted: next
+      });
+    }
+  }
+
+  async function leaveVoiceRoom() {
+    const room = voiceChannelRef.current;
+    voiceChannelRef.current = null;
+    if (room) {
+      try { await room.untrack(); } catch {}
+      await supabase.removeChannel(room);
+    }
+    voicePeersRef.current.forEach(pc => pc.close());
+    voicePeersRef.current.clear();
+    voicePendingIceRef.current.clear();
+    voiceLocalStreamRef.current?.getTracks().forEach(track => track.stop());
+    voiceLocalStreamRef.current = null;
+    setVoiceRemoteStreams([]);
+    setVoiceParticipants([]);
+    setVoiceJoined(false);
+    setVoiceMuted(false);
+  }
+
   const selectedDmProfile = [...dmContacts, ...dmSearchResults].find(profile => profile.id === selectedDmUserId);
 
   const loadDirectMessages = useCallback(async (otherUserId: string) => {
@@ -621,7 +775,7 @@ export default function App() {
         <div className="rail-divider" />
         {servers.map(item => <button key={item.id} title={item.name}
           className={server?.id === item.id ? "server-icon active" : "server-icon"}
-          onClick={() => { setSelectedDmUserId(""); setSelectedServerId(item.id); setSelectedChannelId(channels.find(c => c.server_id === item.id)?.id ?? ""); setMobileMenu(false); }}>
+          onClick={() => { setSelectedDmUserId(""); setSelectedServerId(item.id); setSelectedChannelId(channels.find(c => c.server_id === item.id)?.id ?? ""); setShowHome(false); setMobileMenu(false); }}>
           {item.name.slice(0, 1).toUpperCase()}
         </button>)}
         {user && <button className="server-add" title="Создать сервер" onClick={() => setShowCreate(true)}><Plus size={20}/></button>}
@@ -638,14 +792,14 @@ export default function App() {
           <div className="channel-group-title">ТЕКСТОВЫЕ КАНАЛЫ</div>
           {textChannels.filter(item => item.name.toLowerCase().includes(search.toLowerCase())).map(item =>
             <button key={item.id} className={channel?.id === item.id ? "channel-item chosen" : "channel-item"}
-              onClick={() => { setSelectedDmUserId(""); setSelectedChannelId(item.id); setMobileMenu(false); }}>
+              onClick={() => { setSelectedDmUserId(""); setSelectedChannelId(item.id); setShowHome(false); setMobileMenu(false); }}>
               <Hash size={17}/><span>{item.name}</span>
             </button>
           )}
           <div className="channel-group-title voice-title">ГОЛОСОВЫЕ КАНАЛЫ</div>
           {voiceChannels.filter(item => item.name.toLowerCase().includes(search.toLowerCase())).map(item =>
             <button key={item.id} className={channel?.id === item.id ? "channel-item chosen" : "channel-item"}
-              onClick={() => { setSelectedChannelId(item.id); setMobileMenu(false); }}>
+              onClick={() => { setSelectedDmUserId(""); setSelectedChannelId(item.id); setShowHome(false); setMobileMenu(false); }}>
               <Volume2 size={16}/><span>{item.name}</span>
             </button>
           )}
@@ -653,12 +807,12 @@ export default function App() {
         <section className="dm-sidebar-section">
           <div className="channel-group-title"><span>ЛИЧНЫЕ СООБЩЕНИЯ</span><MessageCircle size={14}/></div>
           {user && <div className="dm-search"><Search size={14}/><input value={dmSearch} onChange={event => setDmSearch(event.target.value)} placeholder="Найти пользователя"/></div>}
-          {dmSearchResults.map(profile => <div className="dm-search-result" key={profile.id}><button className="dm-contact" onClick={() => {setSelectedDmUserId(profile.id);setSelectedChannelId("");setMobileMenu(false);}}>
+          {dmSearchResults.map(profile => <div className="dm-search-result" key={profile.id}><button className="dm-contact" onClick={() => {setSelectedDmUserId(profile.id);setSelectedChannelId("");setShowHome(false);setMobileMenu(false);}}>
             <span className="dm-avatar">{(profile.display_name || profile.username || "U").slice(0,1).toUpperCase()}</span><span className="dm-contact-name">{profile.display_name || profile.username}</span>
           </button><button className="friend-add" title="Добавить в друзья" onClick={()=>void addFriend(profile)}><UserPlus size={14}/></button></div>)}
           {friendRequests.map(request => <div className="friend-request" key={request.id}><span>{request.profile?.display_name || request.profile?.username || "Заявка в друзья"}</span><button onClick={()=>void acceptFriend(request.id)} title="Принять"><UserCheck size={14}/></button></div>)}
-          {friendRows.map(profile => <button key={"friend-"+profile.id} className="dm-contact" onClick={()=>{setSelectedDmUserId(profile.id);setSelectedChannelId("");}}><span className="dm-avatar">{(profile.display_name||profile.username).slice(0,1).toUpperCase()}</span><span className="dm-contact-name">{profile.display_name||profile.username} · друг</span></button>)}
-          {dmContacts.map(profile => <button key={profile.id} className={selectedDmUserId === profile.id ? "dm-contact selected" : "dm-contact"} onClick={() => {setSelectedDmUserId(profile.id);setSelectedChannelId("");setMobileMenu(false);}}>
+          {friendRows.map(profile => <button key={"friend-"+profile.id} className="dm-contact" onClick={()=>{setSelectedDmUserId(profile.id);setSelectedChannelId("");setShowHome(false);}}><span className="dm-avatar">{(profile.display_name||profile.username).slice(0,1).toUpperCase()}</span><span className="dm-contact-name">{profile.display_name||profile.username} · друг</span></button>)}
+          {dmContacts.map(profile => <button key={profile.id} className={selectedDmUserId === profile.id ? "dm-contact selected" : "dm-contact"} onClick={() => {setSelectedDmUserId(profile.id);setSelectedChannelId("");setShowHome(false);setMobileMenu(false);}}>
             <span className="dm-avatar">{(profile.display_name || profile.username || "U").slice(0,1).toUpperCase()}</span><span className="dm-contact-name">{profile.display_name || profile.username}</span>
           </button>)}
           {!dmContacts.length && !dmSearchResults.length && user && <p className="dm-empty">Найди пользователя, чтобы начать переписку.</p>}
