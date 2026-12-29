@@ -341,3 +341,14 @@
 .owner-verification-actions button{display:flex;align-items:center;justify-content:center;gap:6px;padding:8px 11px;border-radius:8px;border:1px solid #ffffff18;background:#302c45;color:#ddd4ff;font-size:9px}
 .owner-verification-actions button:first-child{background:#244331;border-color:#47785a;color:#9be3b4}
 .owner-verification-actions button:disabled{opacity:.5;cursor:wait}
+
+
+/* NOVA server voice media controls */
+.voice-media-grid{display:flex;justify-content:center;align-items:flex-start;gap:12px;flex-wrap:wrap;width:min(100%,760px);margin:10px auto 18px}
+.voice-local-preview{position:relative;width:min(46%,320px);min-width:180px;overflow:hidden;border:1px solid #ffffff22;border-radius:13px;background:#11121c;box-shadow:0 12px 32px #0005}
+.voice-local-preview video{display:block;width:100%;max-height:220px;aspect-ratio:16/9;object-fit:cover;background:#11121c}
+.voice-local-preview small{display:block;padding:7px 9px;color:#c9c5df;background:#202131;font-size:9px;text-align:left}
+.voice-control.active{background:#45345e;border-color:#8b72bd;color:#e4d8ff}
+.voice-controls{max-width:900px}
+.voice-controls button{min-height:38px}
+@media(max-width:600px){.voice-local-preview{width:100%;max-width:420px}.voice-controls{gap:6px}.voice-controls button{padding:9px 10px;font-size:9px}}
