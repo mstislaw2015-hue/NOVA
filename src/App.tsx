@@ -414,7 +414,7 @@ export default function App() {
     const friends = rows.filter((r:any)=>r.status==="accepted").map((r:any)=>r.requester_id===user.id?r.addressee_id:r.requester_id);
     const incoming = rows.filter((r:any)=>r.status==="pending" && r.addressee_id===user.id);
     const ids = [...new Set([...friends,...incoming.map((r:any)=>r.requester_id)])];
-    const { data: profiles } = ids.length ? await supabase.from("profiles").select("id,username,display_name,avatar_url,status").in("id",ids) : {data:[] as ProfileRow[]};
+    const { data: profiles } = ids.length ? await supabase.from("profiles").select("id,username,display_name,avatar_url,status,is_verified").in("id",ids) : {data:[] as ProfileRow[]};
     const map = new Map((profiles??[]).map((p:any)=>[p.id,p as ProfileRow]));
     setFriendRows(friends.map((id:string)=>map.get(id)).filter(Boolean) as ProfileRow[]);
     setFriendRequests(incoming.map((r:any)=>({id:r.id,profile:map.get(r.requester_id)})));
@@ -471,7 +471,7 @@ export default function App() {
     if (!name) { setNotice("Имя не может быть пустым."); return; }
     const { data, error } = await supabase.from("profiles")
       .update({ display_name: name, profile_frame: profileFrameDraft })
-      .eq("id", user.id).select("id,username,display_name,avatar_url,status,profile_frame").single();
+      .eq("id", user.id).select("id,username,display_name,avatar_url,status,profile_frame,is_verified").single();
     if (error) { setNotice("Не удалось сохранить профиль: " + error.message); return; }
     setMyProfile(data as ProfileRow);
     setShowProfile(false);
@@ -1085,7 +1085,7 @@ export default function App() {
         {servers.map(item => <button key={item.id} title={item.name}
           className={server?.id === item.id ? "server-icon active" : "server-icon"}
           onClick={() => { setSelectedDmUserId(""); setSelectedServerId(item.id); setSelectedChannelId(channels.find(c => c.server_id === item.id)?.id ?? ""); setShowHome(false); setMobileMenu(false); }}>
-          {item.name.slice(0, 1).toUpperCase()}
+          {item.icon_url || item.name.slice(0, 1).toUpperCase()}
         </button>)}
         {user && <button className="server-add" title="Создать сервер" onClick={() => setShowCreate(true)}><Plus size={20}/></button>}
         <div className="rail-spacer"/>
