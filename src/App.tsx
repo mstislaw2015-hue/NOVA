@@ -9,11 +9,11 @@ import type { Session } from "@supabase/supabase-js";
 type ServerRow = { id: string; name: string; description: string; owner_id: string };
 type ChannelRow = { id: string; server_id: string; name: string; channel_type: "text" | "voice"; topic: string };
 type MessageRow = { id: string; channel_id: string; sender_id: string; content: string; created_at: string; edited_at: string | null };
-type MessageView = MessageRow & { author: string };
+type MessageView = MessageRow & { author: string; verified?: boolean };
 type DirectMessageRow = { id: string; sender_id: string; recipient_id: string; content: string; created_at: string; read_at: string | null };
 type ProfileRow = { id: string; username: string; display_name: string | null; avatar_url?: string | null; status?: string | null; profile_frame?: string | null; is_verified?: boolean };
 type VerificationRequest = { id:string; user_id:string; email:string; message:string; status:"pending"|"approved"|"rejected"; created_at:string };
-type VoicePresence = { user_id: string; name: string; avatar_url?: string | null; frame?: string | null; muted?: boolean; video?: boolean; screen?: boolean };
+type VoicePresence = { user_id: string; name: string; avatar_url?: string | null; frame?: string | null; muted?: boolean; video?: boolean; screen?: boolean; verified?: boolean };
 type VoiceRemote = { userId: string; stream: MediaStream };
 
 function ProfileAvatar({ profile, label, className = "" }: { profile?: Partial<ProfileRow> | null; label: string; className?: string }) {
@@ -123,7 +123,7 @@ export default function App() {
           user_id: user.id,
           name: myProfile?.display_name || user.email?.split("@")[0] || "Пользователь",
           avatar_url: myProfile?.avatar_url || null,
-          frame: myProfile?.profile_frame || "aurora"
+          frame: myProfile?.profile_frame || "aurora", verified: !!myProfile?.is_verified
         });
       }
     });
@@ -326,13 +326,17 @@ export default function App() {
     const rows = (data ?? []) as MessageRow[];
     const senderIds = [...new Set(rows.map(row => row.sender_id))];
     const { data: profiles } = senderIds.length
-      ? await supabase.from("profiles").select("id,username,display_name").in("id", senderIds)
+      ? await supabase.from("profiles").select("id,username,display_name,is_verified").in("id", senderIds)
       : { data: [] as { id: string; username: string; display_name: string }[] };
-    const names = new Map((profiles ?? []).map(profile => [profile.id, profile.display_name || profile.username]));
-    setMessages(rows.map(row => ({
-      ...row,
-      author: row.sender_id === user.id ? "Ты" : (names.get(row.sender_id) ?? "Пользователь")
-    })));
+    const profileMap = new Map((profiles ?? []).map(profile => [profile.id, profile]));
+    setMessages(rows.map(row => {
+      const sender = profileMap.get(row.sender_id);
+      return {
+        ...row,
+        author: row.sender_id === user.id ? "Ты" : (sender?.display_name || sender?.username || "Пользователь"),
+        verified: !!sender?.is_verified
+      };
+    }));
   }, [user]);
 
 
@@ -446,7 +450,7 @@ export default function App() {
     if (uploadError) { setNotice("Не удалось загрузить фото: " + uploadError.message); return; }
     const { data } = supabase.storage.from("nova-avatars").getPublicUrl(path);
     const { data: updated, error } = await supabase.from("profiles").update({ avatar_url: data.publicUrl }).eq("id", user.id)
-      .select("id,username,display_name,avatar_url,status,profile_frame").single();
+      .select("id,username,display_name,avatar_url,status,profile_frame,is_verified").single();
     if (error) { setNotice("Фото загружено, но профиль не обновился: " + error.message); return; }
     setMyProfile(updated as ProfileRow);
     setNotice("Фото профиля обновлено.");
@@ -777,7 +781,7 @@ export default function App() {
             user_id: user.id,
             name: myProfile?.display_name || user.email?.split("@")[0] || "Пользователь",
             avatar_url: myProfile?.avatar_url || null,
-            frame: myProfile?.profile_frame || "aurora",
+            frame: myProfile?.profile_frame || "aurora", verified: !!myProfile?.is_verified,
             muted: false, video: voiceCameraOn, screen: voiceScreenSharing
           });
           setVoiceJoined(true);
@@ -804,7 +808,7 @@ export default function App() {
         user_id: user.id,
         name: myProfile?.display_name || user.email?.split("@")[0] || "Пользователь",
         avatar_url: myProfile?.avatar_url || null,
-        frame: myProfile?.profile_frame || "aurora",
+        frame: myProfile?.profile_frame || "aurora", verified: !!myProfile?.is_verified,
         muted: next, video: voiceCameraOn, screen: voiceScreenSharing
       });
     }
@@ -1104,7 +1108,7 @@ export default function App() {
             </div>
             <div className="home-section-head"><div><small>СЕЙЧАС В NOVA</small><h2>Друзья онлайн</h2></div><span className="online-count">{onlineProfiles.length} в сети</span></div>
             <div className="home-friends">
-              {onlineProfiles.map(person => <div className="home-friend" key={person.user_id}><ProfileAvatar profile={{avatar_url:person.avatar_url,profile_frame:person.frame}} label={person.name}/><span><b>{person.name}</b><small>В сети</small></span><i/></div>)}
+              {onlineProfiles.map(person => <div className="home-friend" key={person.user_id}><ProfileAvatar profile={{avatar_url:person.avatar_url,profile_frame:person.frame}} label={person.name}/><span><b>{person.name} {person.verified&&<BadgeCheck className="verified-inline" size={13}/>}</b><small>В сети</small></span><i/></div>)}
               {!onlineProfiles.length && <p className="home-muted">Пока никого нет онлайн. Когда друзья откроют NOVA, они появятся здесь.</p>}
             </div>
             <div className="home-profile-banner"><ProfileAvatar profile={myProfile} label={myProfile?.display_name || "N"} className="home-big-avatar"/><div><small>ТВОЙ ПРОФИЛЬ</small><b>{myProfile?.display_name || user.email}</b><span>Добавь фото и выбери рамку профиля.</span></div><button onClick={() => setShowProfile(true)}>Настроить профиль</button></div>
@@ -1115,7 +1119,7 @@ export default function App() {
               <div className="channel-welcome"><div className="welcome-hash"><MessageCircle size={27}/></div><h1>{selectedDmProfile?.display_name || selectedDmProfile?.username || "Личная переписка"}</h1><p>Это начало вашей личной переписки. Сообщения видны только вам двоим.</p></div>
               {dmMessages.map(message => <article className="message-row" key={message.id}>
                 <div className={message.sender_id === user.id ? "message-avatar mine" : "message-avatar"}>{message.author.slice(0,1).toUpperCase()}</div>
-                <div className="message-content"><div className="message-heading"><b>{message.author}</b><time>{new Date(message.created_at).toLocaleString("ru-RU", {hour:"2-digit",minute:"2-digit",day:"2-digit",month:"short"})}</time></div><p>{message.content}</p></div>
+                <div className="message-content"><div className="message-heading"><b>{message.author} {message.verified&&<BadgeCheck className="verified-inline" size={14}/>}</b><time>{new Date(message.created_at).toLocaleString("ru-RU", {hour:"2-digit",minute:"2-digit",day:"2-digit",month:"short"})}</time></div><p>{message.content}</p></div>
               </article>)}
             </div>
             <form className="composer" onSubmit={sendDirectMessage}>
@@ -1161,7 +1165,7 @@ export default function App() {
               : <div className="channel-welcome"><div className="welcome-hash"><Hash size={30}/></div><h1>Это канал #{channel?.name}</h1><p>Сообщения синхронизируются через облачную базу NOVA.</p></div>}
               {messages.map(message => <article className="message-row" key={message.id}>
                 <div className={message.sender_id === user?.id ? "message-avatar mine" : "message-avatar"}>{message.author.slice(0,1).toUpperCase()}</div>
-                <div className="message-content"><div className="message-heading"><b>{message.author}</b><time>{new Date(message.created_at).toLocaleString("ru-RU", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" })}</time></div><p>{message.content}</p></div>
+                <div className="message-content"><div className="message-heading"><b>{message.author} {message.sender_id!==user.id&&selectedDmProfile?.is_verified&&<BadgeCheck className="verified-inline" size={14}/>}</b><time>{new Date(message.created_at).toLocaleString("ru-RU", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" })}</time></div><p>{message.content}</p></div>
               </article>)}
               {loadingWorkspace && <p className="muted">Загружаем серверы…</p>}
             </div>
