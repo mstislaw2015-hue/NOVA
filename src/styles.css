@@ -150,3 +150,5 @@
 .call-videos{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:7px}
 .call-videos video{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:9px;background:#090a10}
 @media(max-width:560px){.call-stage{right:9px;bottom:40px;width:calc(100vw - 18px)}}
+
+.owner-info-row{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid #ffffff12;font-size:11px}.owner-info-row span{color:#85899e}.owner-info-row b{color:#d9d5ed;text-align:right;overflow-wrap:anywhere}
