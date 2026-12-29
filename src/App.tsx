@@ -170,6 +170,11 @@ export default function App() {
     else setOwnerServers((communities.data || []) as ServerRow[]);
     if (announcements.error) setNotice("Не удалось загрузить объявления: " + announcements.error.message);
     else setOwnerAnnouncements((announcements.data || []) as any[]);
+    const requests = await supabase.from("verification_requests")
+      .select("id,user_id,email,message,status,created_at")
+      .order("created_at", {ascending:false}).limit(100);
+    if (requests.error) setNotice("Не удалось загрузить заявки на галочку: " + requests.error.message);
+    else setOwnerVerificationRequests((requests.data || []) as VerificationRequest[]);
     setOwnerLoading(false);
   }, [user?.id, isPlatformOwner]);
 
