@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AudioLines, Bell, ChevronDown, Hash, Headphones, LogOut, Plus,
-  Search, Send, Settings, Shield, Users, Volume2, X, MessageCircle, UserPlus, UserCheck, Paperclip, Link2, Phone, Video, Mic, MicOff, Sparkles, Camera, RefreshCw, LayoutDashboard, MessagesSquare, Megaphone
+  Search, Send, Settings, Shield, Users, Volume2, X, MessageCircle, UserPlus, UserCheck, Paperclip, Link2, Phone, Video, Mic, MicOff, ScreenShare, VolumeX, Sparkles, Camera, RefreshCw, LayoutDashboard, MessagesSquare, Megaphone
 } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import type { Session } from "@supabase/supabase-js";
@@ -57,6 +57,12 @@ export default function App() {
   const [callActive, setCallActive] = useState(false);
   const [callMode, setCallMode] = useState<"audio"|"video">("audio");
   const [callStatus, setCallStatus] = useState("");
+  const [callMicMuted, setCallMicMuted] = useState(false);
+  const [callCameraOn, setCallCameraOn] = useState(true);
+  const [callSpeakerMuted, setCallSpeakerMuted] = useState(false);
+  const [callSharingScreen, setCallSharingScreen] = useState(false);
+  const screenStreamRef = useRef<MediaStream|null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement|null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream|null>(null);
   const pcRef = useRef<RTCPeerConnection|null>(null);
   const localStreamRef = useRef<MediaStream|null>(null);
@@ -439,8 +445,67 @@ export default function App() {
     if (notify) await sendCallSignal("hangup",{from:user?.id});
     pcRef.current?.close(); pcRef.current=null;
     localStreamRef.current?.getTracks().forEach(track=>track.stop());localStreamRef.current=null;
+    screenStreamRef.current?.getTracks().forEach(track=>track.stop());screenStreamRef.current=null;
+    setCallMicMuted(false);setCallCameraOn(false);setCallSpeakerMuted(false);setCallSharingScreen(false);
     setRemoteStream(null);setCallActive(false);setCallIncoming(null);setCallStatus("");
   };
+
+  function toggleCallMic() {
+    const next=!callMicMuted;
+    localStreamRef.current?.getAudioTracks().forEach(track=>{track.enabled=!next;});
+    setCallMicMuted(next);
+  }
+  async function toggleCallCamera() {
+    try {
+      if (callCameraOn) {
+        localStreamRef.current?.getVideoTracks().forEach(track=>{track.enabled=false;});
+        setCallCameraOn(false);
+        return;
+      }
+      if (!localStreamRef.current) return;
+      let track=localStreamRef.current.getVideoTracks()[0];
+      if (!track) {
+        const camera=await navigator.mediaDevices.getUserMedia({video:true});
+        track=camera.getVideoTracks()[0];
+        if (!track) return;
+        localStreamRef.current.addTrack(track);
+        const sender=pcRef.current?.getSenders().find(item=>item.track?.kind==="video");
+        if (sender) await sender.replaceTrack(track); else pcRef.current?.addTrack(track,localStreamRef.current);
+      } else track.enabled=true;
+      setCallCameraOn(true);
+      if(localVideoRef.current)localVideoRef.current.srcObject=localStreamRef.current;
+    } catch(error:any) { setNotice("Не удалось включить камеру: "+(error?.message||"проверь разрешение браузера")); }
+  }
+  async function toggleCallScreenShare() {
+    try {
+      if (callSharingScreen) {
+        screenStreamRef.current?.getTracks().forEach(track=>track.stop());
+        screenStreamRef.current=null;
+        const cameraTrack=localStreamRef.current?.getVideoTracks()[0] || null;
+        const sender=pcRef.current?.getSenders().find(item=>item.track?.kind==="video");
+        if(sender) await sender.replaceTrack(callCameraOn?cameraTrack:null);
+        setCallSharingScreen(false);
+        if(localVideoRef.current && localStreamRef.current)localVideoRef.current.srcObject=localStreamRef.current;
+        return;
+      }
+      if(!navigator.mediaDevices?.getDisplayMedia) {
+        setNotice("Демонстрация экрана не поддерживается этим браузером."); return;
+      }
+      const display=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+      const track=display.getVideoTracks()[0];
+      if(!track)return;
+      screenStreamRef.current=display;
+      const sender=pcRef.current?.getSenders().find(item=>item.track?.kind==="video");
+      if(sender) await sender.replaceTrack(track); else {
+        if(!localStreamRef.current) return;
+        pcRef.current?.addTrack(track,localStreamRef.current);
+      }
+      track.onended=()=>{void toggleCallScreenShare();};
+      setCallSharingScreen(true);
+      if(localVideoRef.current)localVideoRef.current.srcObject=display;
+    } catch(error:any) { setNotice("Не удалось начать демонстрацию экрана: "+(error?.message||"доступ отменён")); }
+  }
+
   useEffect(()=>{
     if (!user || !selectedDmUserId || !callTopic) return;
     const ch=supabase.channel(callTopic,{config:{private:true}})
@@ -976,7 +1041,20 @@ export default function App() {
           </>
         )}
         {callIncoming && <div className="call-overlay"><div className="call-card"><div className="modal-mark">{callIncoming.mode==="video"?<Video/>:<Phone/>}</div><h2>Входящий {callIncoming.mode==="video"?"видеозвонок":"аудиозвонок"}</h2><p>{selectedDmProfile?.display_name||selectedDmProfile?.username||"Пользователь"} звонит тебе.</p><button className="modal-primary" onClick={()=>void acceptCall()}>Принять звонок</button><button className="call-decline" onClick={()=>{setCallIncoming(null);void sendCallSignal("hangup",{from:user?.id});}}>Отклонить</button></div></div>}
-        {callActive && <div className="call-stage"><div className="call-stage-head"><span>{callStatus||"Звонок NOVA"}</span><button onClick={()=>void stopCall()}>Завершить</button></div><div className="call-videos">{callMode==="video" && <video ref={remoteVideoRef} autoPlay playsInline/>}<video ref={localVideoRef} autoPlay playsInline muted/></div></div>}
+        {callActive && <div className="call-stage">
+          <div className="call-stage-head"><span>{callStatus||"Звонок NOVA"}</span><button onClick={()=>void stopCall()}>Завершить</button></div>
+          <div className="call-videos">
+            {callMode==="video" ? <video ref={remoteVideoRef} autoPlay playsInline/> : <audio ref={remoteAudioRef} autoPlay/>}
+            <video ref={localVideoRef} autoPlay playsInline muted/>
+          </div>
+          <div className="call-controls">
+            <button className={callMicMuted?"call-control active":"call-control"} onClick={toggleCallMic} title={callMicMuted?"Включить микрофон":"Выключить микрофон"}>{callMicMuted?<MicOff size={18}/>:<Mic size={18}/>}<span>{callMicMuted?"Микрофон выкл.":"Микрофон"}</span></button>
+            <button className={!callCameraOn?"call-control active":"call-control"} onClick={()=>void toggleCallCamera()} title={callCameraOn?"Выключить камеру":"Включить камеру"}><Camera size={18}/><span>{callCameraOn?"Камера вкл.":"Камера выкл."}</span></button>
+            <button className={callSharingScreen?"call-control active":"call-control"} onClick={()=>void toggleCallScreenShare()} title="Демонстрация экрана"><ScreenShare size={18}/><span>{callSharingScreen?"Остановить экран":"Экран"}</span></button>
+            <button className={callSpeakerMuted?"call-control active":"call-control"} onClick={()=>setCallSpeakerMuted(value=>!value)} title="Отключить звук собеседника">{callSpeakerMuted?<VolumeX size={18}/>:<Volume2 size={18}/>}<span>{callSpeakerMuted?"Звук выкл.":"Звук"}</span></button>
+          </div>
+          {remoteAudioRef.current && <audio autoPlay ref={element=>{remoteAudioRef.current=element;if(element)element.srcObject=remoteStream;}} muted={callSpeakerMuted}/>}
+        </div>}
         <footer className="connection-notice"><span className="notice-dot"/>{notice}<span className="preview-tag">NOVA · CLOUD</span></footer>
       </section>
 
