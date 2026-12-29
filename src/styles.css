@@ -72,3 +72,56 @@
 .dm-avatar{width:25px;height:25px;border-radius:50%;display:grid;place-items:center;flex:0 0 25px;background:#4e5f83;color:#fff;font-size:10px;font-weight:750}
 .dm-contact-name{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dm-empty{font-size:9px;line-height:1.5;color:#74788e;padding:4px 6px}
+
+
+/* Animated NOVA welcome screen */
+.nova-landing{min-height:100vh;position:relative;overflow:hidden;background:radial-gradient(ellipse at 73% 43%,#35265d 0,transparent 34%),radial-gradient(ellipse at 12% 10%,#202a50 0,transparent 35%),#10111a;color:#f5f3ff;padding:0 clamp(22px,7vw,112px);display:flex;flex-direction:column}
+.landing-nav{height:88px;display:flex;align-items:center;border-bottom:1px solid #ffffff10;position:relative;z-index:2}
+.landing-brand{display:flex;align-items:center;gap:11px;font-weight:900;letter-spacing:3px;font-size:17px}
+.landing-brand-icon{width:37px;height:37px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(145deg,#a18aff,#5542ce);box-shadow:0 7px 25px #755cff55;font-size:21px}
+.landing-nav-caption{margin-left:23px;color:#777a99;font-size:9px;letter-spacing:2px}
+.landing-nav-login{margin-left:auto;border:1px solid #ffffff27;border-radius:9px;padding:10px 21px;background:#ffffff08;color:#f3f0ff;font-size:12px;transition:.2s}
+.landing-nav-login:hover,.landing-secondary:hover{background:#ffffff16;border-color:#a99aff88;transform:translateY(-2px)}
+.landing-hero{flex:1;min-height:520px;display:grid;grid-template-columns:1.05fr .95fr;align-items:center;gap:20px;max-width:1250px;width:100%;margin:0 auto;position:relative;z-index:1}
+.landing-copy{padding:50px 0;animation:landing-rise .8s both}
+.landing-pill{display:inline-flex;align-items:center;gap:9px;border:1px solid #a99aff35;background:#8d79ff12;color:#c6baff;border-radius:30px;padding:8px 13px;font-size:9px;letter-spacing:1.5px;font-weight:800}
+.landing-pill span{width:6px;height:6px;border-radius:50%;background:#9e8aff;box-shadow:0 0 12px #9e8aff;animation:landing-pulse 1.8s infinite}
+.landing-copy h1{font-size:clamp(52px,7vw,88px);line-height:.99;letter-spacing:-5px;margin:26px 0 20px;font-weight:850}
+.landing-copy h1 em{font-style:normal;background:linear-gradient(100deg,#c6baff,#8b78ff 55%,#74a7ff);background-clip:text;-webkit-background-clip:text;color:transparent}
+.landing-copy>p{max-width:480px;color:#a5a5bd;font-size:14px;line-height:1.9;margin:0}
+.landing-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:30px}
+.landing-primary,.landing-secondary{border-radius:10px;padding:14px 18px;font-size:12px;font-weight:750;transition:transform .2s,box-shadow .2s,background .2s}
+.landing-primary{border:0;background:linear-gradient(110deg,#9b83ff,#6250d5);color:white;box-shadow:0 10px 30px #735cff40}
+.landing-primary:hover{transform:translateY(-3px);box-shadow:0 14px 36px #735cff65}
+.landing-primary span{margin-left:22px;font-size:16px}
+.landing-secondary{border:1px solid #ffffff20;background:#ffffff08;color:#d5d1e8}
+.landing-trust{display:flex;align-items:center;gap:8px;color:#777c99;font-size:10px;margin-top:25px}
+.landing-trust svg{color:#a99aff}
+.landing-visual{height:440px;position:relative;display:grid;place-items:center;animation:landing-float 7s ease-in-out infinite}
+.landing-glow{position:absolute;width:240px;height:240px;border-radius:50%;background:#8064ff55;filter:blur(75px);animation:landing-glow 5s ease-in-out infinite alternate}
+.landing-nova-core{width:132px;height:132px;border-radius:42px;display:grid;place-items:center;position:relative;z-index:2;font-size:83px;font-weight:900;background:linear-gradient(145deg,#a58fff,#5844c8 70%);box-shadow:0 0 75px #8065ff77, inset 0 1px 1px #ffffff80;animation:landing-core 4s ease-in-out infinite}
+.landing-nova-core span{position:absolute;right:-12px;top:-15px;font-size:26px;color:#fff;filter:drop-shadow(0 0 12px #fff)}
+.landing-orbit{position:absolute;border:1px solid #b3a4ff30;border-radius:50%;box-shadow:0 0 28px #8065ff0c}
+.orbit-a{width:260px;height:260px;animation:landing-spin 18s linear infinite}
+.orbit-b{width:360px;height:190px;transform:rotate(54deg);animation:landing-spin 24s linear infinite reverse}
+.orbit-c{width:420px;height:270px;transform:rotate(-36deg);border-style:dashed;animation:landing-spin 35s linear infinite}
+.floating-chip{position:absolute;z-index:3;padding:11px 15px;border:1px solid #ffffff20;border-radius:11px;background:#202033d9;backdrop-filter:blur(12px);box-shadow:0 12px 35px #0005;color:#d9d5ed;font-size:11px;animation:landing-chip 5s ease-in-out infinite}
+.chip-one{top:55px;right:8%}.chip-two{bottom:70px;right:3%;animation-delay:-1.8s}.chip-three{bottom:65px;left:2%;animation-delay:-3s}
+.chip-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px}.chip-dot.purple{background:#a18aff;box-shadow:0 0 10px #a18aff}.chip-dot.blue{background:#73a9ff;box-shadow:0 0 10px #73a9ff}.chip-dot.green{background:#65d5a1;box-shadow:0 0 10px #65d5a1}
+.landing-features{width:100%;max-width:1250px;margin:0 auto 28px;display:grid;grid-template-columns:repeat(3,1fr);gap:13px;position:relative;z-index:1}
+.landing-features article{min-height:105px;border:1px solid #ffffff12;border-radius:13px;background:linear-gradient(120deg,#ffffff08,#ffffff03);padding:17px 19px;display:grid;grid-template-columns:30px 1fr;column-gap:9px;align-content:center;transition:transform .25s,border-color .25s}
+.landing-features article:hover{transform:translateY(-4px);border-color:#a99aff55}
+.landing-features article>div{grid-row:span 2;color:#b4a5ff;font-size:20px}
+.landing-features b{font-size:11px;margin-bottom:5px}.landing-features article span{font-size:10px;color:#8588a2;line-height:1.5}
+.landing-footer{height:47px;display:flex;align-items:center;justify-content:space-between;border-top:1px solid #ffffff0c;color:#626781;font-size:8px;letter-spacing:1.5px}
+.landing-stars i{position:absolute;width:3px;height:3px;border-radius:50%;background:#c5baff;opacity:.45;animation:landing-twinkle 3s infinite}.landing-stars i:nth-child(1){top:20%;left:8%}.landing-stars i:nth-child(2){top:35%;right:7%;animation-delay:-1s}.landing-stars i:nth-child(3){top:72%;left:44%;animation-delay:-2s}.landing-stars i:nth-child(4){top:15%;right:35%;animation-delay:-.5s}.landing-stars i:nth-child(5){bottom:15%;right:19%;animation-delay:-1.5s}
+@keyframes landing-rise{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:translateY(0)}}
+@keyframes landing-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-13px)}}
+@keyframes landing-spin{to{rotate:360deg}}
+@keyframes landing-core{0%,100%{border-radius:42px;transform:scale(1)}50%{border-radius:49px;transform:scale(1.045)}}
+@keyframes landing-glow{from{opacity:.55;transform:scale(.85)}to{opacity:1;transform:scale(1.15)}}
+@keyframes landing-chip{0%,100%{translate:0 0}50%{translate:0 -9px}}
+@keyframes landing-pulse{50%{opacity:.4;box-shadow:0 0 3px #9e8aff}}
+@keyframes landing-twinkle{50%{opacity:1;transform:scale(1.8)}}
+@media(max-width:760px){.nova-landing{padding:0 22px}.landing-nav{height:70px}.landing-nav-caption{display:none}.landing-hero{grid-template-columns:1fr;min-height:0;padding:45px 0 10px}.landing-copy{padding:10px 0 0}.landing-copy h1{font-size:clamp(48px,12vw,70px);letter-spacing:-3px}.landing-copy>p{font-size:12px}.landing-visual{height:300px;grid-row:1}.landing-nova-core{width:100px;height:100px;font-size:65px;border-radius:32px}.orbit-a{width:190px;height:190px}.orbit-b{width:260px;height:140px}.orbit-c{width:300px;height:190px}.landing-glow{width:170px;height:170px}.chip-one{top:28px;right:3%}.chip-two{bottom:32px;right:0}.chip-three{bottom:27px;left:0}.landing-features{grid-template-columns:1fr;margin-top:18px}.landing-features article{min-height:78px}.landing-footer{margin-top:8px}}
+@media(prefers-reduced-motion:reduce){.nova-landing *, .nova-landing *:before,.nova-landing *:after{animation:none!important;transition:none!important}}
