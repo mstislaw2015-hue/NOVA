@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AudioLines, Bell, ChevronDown, Hash, Headphones, LogOut, Plus,
-  Search, Send, Settings, Shield, Users, Volume2, X, MessageCircle
+  Search, Send, Settings, Shield, Users, Volume2, X, MessageCircle, UserPlus, UserCheck, Paperclip, Link2
 } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import type { Session } from "@supabase/supabase-js";
@@ -42,6 +42,11 @@ export default function App() {
   const [dmMessages, setDmMessages] = useState<DirectMessageView[]>([]);
   const [dmDraft, setDmDraft] = useState("");
   const [dmBusy, setDmBusy] = useState(false);
+  const [friendRows, setFriendRows] = useState<ProfileRow[]>([]);
+  const [friendRequests, setFriendRequests] = useState<{id:string; profile?:ProfileRow}[]>([]);
+  const [inviteModal, setInviteModal] = useState(false);
+  const [inviteUrl, setInviteUrl] = useState("");
+  const [inviteToken, setInviteToken] = useState("");
 
   const user = session?.user ?? null;
   const server = servers.find(item => item.id === selectedServerId) ?? servers[0];
@@ -191,6 +196,66 @@ export default function App() {
     void searchProfiles();
     return () => { cancelled = true; };
   }, [dmSearch, user]);
+
+
+  const loadFriends = useCallback(async () => {
+    if (!user) { setFriendRows([]); setFriendRequests([]); return; }
+    const { data, error } = await supabase.from("friendships").select("id,requester_id,addressee_id,status").or("requester_id.eq."+user.id+",addressee_id.eq."+user.id);
+    if (error) { setNotice("Не удалось загрузить друзей: "+error.message); return; }
+    const rows = data ?? [];
+    const friends = rows.filter((r:any)=>r.status==="accepted").map((r:any)=>r.requester_id===user.id?r.addressee_id:r.requester_id);
+    const incoming = rows.filter((r:any)=>r.status==="pending" && r.addressee_id===user.id);
+    const ids = [...new Set([...friends,...incoming.map((r:any)=>r.requester_id)])];
+    const { data: profiles } = ids.length ? await supabase.from("profiles").select("id,username,display_name,avatar_url,status").in("id",ids) : {data:[] as ProfileRow[]};
+    const map = new Map((profiles??[]).map((p:any)=>[p.id,p as ProfileRow]));
+    setFriendRows(friends.map((id:string)=>map.get(id)).filter(Boolean) as ProfileRow[]);
+    setFriendRequests(incoming.map((r:any)=>({id:r.id,profile:map.get(r.requester_id)})));
+  },[user]);
+  useEffect(()=>{void loadFriends();},[loadFriends]);
+
+  async function addFriend(profile:ProfileRow) {
+    if (!user) return;
+    const {error}=await supabase.from("friendships").insert({requester_id:user.id,addressee_id:profile.id,status:"pending"});
+    setNotice(error ? "Не удалось отправить заявку: "+error.message : "Заявка в друзья отправлена.");
+    if (!error) await loadFriends();
+  }
+  async function acceptFriend(id:string) {
+    const {error}=await supabase.from("friendships").update({status:"accepted"}).eq("id",id);
+    setNotice(error ? "Не удалось принять заявку: "+error.message : "Теперь вы друзья в NOVA.");
+    if (!error) await loadFriends();
+  }
+  async function createInvite() {
+    if (!user || !server) return;
+    const {data,error}=await supabase.from("server_invites").insert({server_id:server.id,created_by:user.id}).select("token").single();
+    if (error) {setNotice("Не удалось создать приглашение: "+error.message);return;}
+    setInviteUrl(window.location.origin+window.location.pathname+"?invite="+data.token);
+    setInviteModal(true);
+  }
+  async function joinInvite(event:React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const token=inviteToken.trim().split("invite=").pop()?.split("&")[0] || "";
+    const {data,error}=await supabase.rpc("join_server_invite",{p_token:token});
+    if (error) {setNotice("Не удалось присоединиться: "+error.message);return;}
+    setInviteToken("");setInviteModal(false);await loadWorkspace();setSelectedServerId(data as string);setNotice("Ты присоединился к серверу!");
+    window.history.replaceState({},"",window.location.pathname);
+  }
+  async function uploadAttachment(file?:File) {
+    if (!file || !user) return;
+    if (file.size>10*1024*1024) {setNotice("Максимальный размер файла — 10 МБ.");return;}
+    const path=user.id+"/"+crypto.randomUUID()+"-"+file.name.replace(/[^a-zA-Z0-9._-]/g,"_");
+    const {error:upError}=await supabase.storage.from("nova-files").upload(path,file,{contentType:file.type||"application/octet-stream"});
+    if (upError) {setNotice("Файл не загружен: "+upError.message);return;}
+    const {data,error}=await supabase.storage.from("nova-files").createSignedUrl(path,604800);
+    if (error) {setNotice("Не удалось создать ссылку: "+error.message);return;}
+    const content="📎 "+file.name+" — "+data.signedUrl;
+    if (selectedDmUserId) {
+      const {error:sendError}=await supabase.from("direct_messages").insert({sender_id:user.id,recipient_id:selectedDmUserId,content});
+      if(sendError)setNotice("Не удалось отправить файл: "+sendError.message);else await loadDirectMessages(selectedDmUserId);
+    } else if(channel?.channel_type==="text") {
+      const {error:sendError}=await supabase.from("messages").insert({channel_id:channel.id,sender_id:user.id,content});
+      if(sendError)setNotice("Не удалось отправить файл: "+sendError.message);else await loadMessages(channel.id);
+    }
+  }
 
   const selectedDmProfile = [...dmContacts, ...dmSearchResults].find(profile => profile.id === selectedDmUserId);
 
