@@ -137,3 +137,16 @@
 .attach-button:hover{color:#c2b5ff}
 .attach-button input{display:none}
 @media(max-width:560px){.chat-top-actions button:nth-child(3){display:none}.dm-sidebar-section{max-height:34%}.nova-modal{max-height:90vh;overflow:auto}}
+
+
+/* NOVA audio/video call overlays */
+.call-overlay{position:fixed;inset:0;z-index:40;background:#080911d9;backdrop-filter:blur(12px);display:grid;place-items:center;padding:18px}
+.call-card{width:min(100%,360px);padding:28px;background:#1c1d2a;border:1px solid #ffffff20;border-radius:20px;text-align:center;box-shadow:0 24px 90px #000a}
+.call-card .modal-mark{margin:0 auto 16px}.call-card h2{font-size:20px;margin:0 0 8px}.call-card p{font-size:11px;color:#9699ad;margin:0 0 18px}
+.call-decline{width:100%;border:1px solid #633d4d;border-radius:9px;background:#3a202c;color:#ffb5c3;padding:11px;margin-top:8px;font-size:11px}
+.call-stage{position:fixed;z-index:35;right:18px;bottom:45px;width:min(430px,calc(100vw - 36px));background:#171824;border:1px solid #ffffff25;border-radius:15px;box-shadow:0 18px 65px #000a;overflow:hidden}
+.call-stage-head{height:46px;display:flex;align-items:center;justify-content:space-between;padding:0 13px;font-size:10px;color:#c7c4dd}
+.call-stage-head button{border:0;border-radius:7px;background:#9d4058;color:white;padding:7px 11px;font-size:10px}
+.call-videos{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:7px}
+.call-videos video{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:9px;background:#090a10}
+@media(max-width:560px){.call-stage{right:9px;bottom:40px;width:calc(100vw - 18px)}}
