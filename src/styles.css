@@ -303,3 +303,12 @@
 .voice-control.muted{background:#47303a;color:#ffb5c0;border-color:#925665}
 .voice-leave{background:#482c37;color:#ffb9c2;border:1px solid #8b5262}
 .voice-audio-streams{display:none}
+
+
+.call-controls{display:flex;justify-content:center;align-items:center;gap:9px;flex-wrap:wrap;padding:12px 8px 16px;background:#171824;border-top:1px solid #ffffff12}
+.call-control{display:flex;align-items:center;justify-content:center;gap:7px;padding:10px 13px;border:1px solid #ffffff20;border-radius:11px;background:#292b3c;color:#e9e7f4;font-size:10px;cursor:pointer;transition:background .2s,border-color .2s,transform .2s}
+.call-control:hover{transform:translateY(-2px);background:#37334d;border-color:#8571c5}
+.call-control.active{background:#53313d;border-color:#a45d6d;color:#ffc5ce}
+.call-videos audio{display:none}
+.call-videos video{max-width:100%;max-height:48vh;object-fit:contain;border-radius:12px;background:#10111a}
+@media(max-width:560px){.call-controls{gap:6px}.call-control{padding:9px 10px;font-size:9px}.call-control span{max-width:78px}}
