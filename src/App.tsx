@@ -340,6 +340,52 @@ export default function App() {
 
   if (!authReady) return <main className="nova-app"><div className="voice-placeholder"><div className="voice-art">N</div><h2>NOVA</h2><p>Подключение к облаку…</p></div></main>;
 
+  if (!user) return (
+    <main className="nova-landing">
+      <div className="landing-stars" aria-hidden="true"><i/><i/><i/><i/><i/></div>
+      <header className="landing-nav">
+        <div className="landing-brand"><span className="landing-brand-icon">N</span><span>NOVA</span></div>
+        <span className="landing-nav-caption">YOUR SPACE. YOUR PEOPLE.</span>
+        <button className="landing-nav-login" onClick={() => { setAuthMode("login"); setShowAuth(true); }}>Войти</button>
+      </header>
+      <section className="landing-hero">
+        <div className="landing-copy">
+          <div className="landing-pill"><span/> ОБЩАЙСЯ БЕЗ ГРАНИЦ</div>
+          <h1>Твоё место<br/>для <em>общения.</em></h1>
+          <p>Создавай сообщества, находи друзей и общайся в одном пространстве. Всё важное — в NOVA.</p>
+          <div className="landing-actions">
+            <button className="landing-primary" onClick={() => { setAuthMode("register"); setShowAuth(true); }}>Создать аккаунт <span>↗</span></button>
+            <button className="landing-secondary" onClick={() => { setAuthMode("login"); setShowAuth(true); }}>У меня уже есть аккаунт</button>
+          </div>
+          <div className="landing-trust"><Shield size={15}/> Безопасный вход и синхронизация аккаунта</div>
+        </div>
+        <div className="landing-visual" aria-hidden="true">
+          <div className="landing-orbit orbit-a"/><div className="landing-orbit orbit-b"/><div className="landing-orbit orbit-c"/>
+          <div className="landing-glow"/>
+          <div className="landing-nova-core">N<span>✦</span></div>
+          <div className="floating-chip chip-one"><span className="chip-dot purple"/> Общение</div>
+          <div className="floating-chip chip-two"><span className="chip-dot blue"/> Сообщества</div>
+          <div className="floating-chip chip-three"><span className="chip-dot green"/> Друзья</div>
+        </div>
+      </section>
+      <section className="landing-features">
+        <article><div>✦</div><b>Свои сообщества</b><span>Создавай серверы и каналы по интересам.</span></article>
+        <article><div>◉</div><b>Личные сообщения</b><span>Общайся с людьми напрямую.</span></article>
+        <article><div>⌁</div><b>Всё синхронно</b><span>Твои переписки хранятся в облаке.</span></article>
+      </section>
+      <footer className="landing-footer"><span>© NOVA</span><span>ПРОСТРАНСТВО ДЛЯ ТВОИХ ИДЕЙ</span></footer>
+      {showAuth && <div className="modal-shade" onMouseDown={event => {if (event.target === event.currentTarget) setShowAuth(false);}}><form className="nova-modal auth-modal" onSubmit={submitAuth}>
+        <button type="button" className="modal-close" onClick={() => setShowAuth(false)}><X size={19}/></button><div className="modal-mark">N</div><div className="modal-kicker">WELCOME TO NOVA</div><h2>{authMode === "login" ? "С возвращением" : "Создай аккаунт"}</h2><p>Аккаунт защищён Supabase Auth.</p>
+        {authMode === "register" && <label>Имя пользователя<input value={displayName} onChange={event => setDisplayName(event.target.value)} placeholder="Как тебя показывать" maxLength={64}/></label>}
+        <label>Электронная почта<input type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="name@example.com" autoComplete="email" required/></label>
+        <label>Пароль<input type="password" value={password} onChange={event => setPassword(event.target.value)} placeholder="Не менее 8 символов" autoComplete={authMode === "login" ? "current-password" : "new-password"} minLength={8} required/></label>
+        <button className="modal-primary" type="submit" disabled={authBusy}>{authBusy ? "Подожди…" : authMode === "login" ? "Войти" : "Зарегистрироваться"} <span>→</span></button>
+        <div className="auth-switch">{authMode === "login" ? "Нет аккаунта?" : "Уже зарегистрирован?"} <button type="button" onClick={() => setAuthMode(value => value === "login" ? "register" : "login")}>{authMode === "login" ? "Создать аккаунт" : "Войти"}</button></div>
+        <div className="auth-security"><Shield size={14}/> Пароль обрабатывается Supabase Auth</div>
+      </form></div>}
+    </main>
+  );
+
   return (
     <main className="nova-app">
       <aside className="server-rail">
