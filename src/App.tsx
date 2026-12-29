@@ -996,8 +996,8 @@ export default function App() {
       return;
     }
     const { error: channelError } = await supabase.from("channels").insert([
-      { server_id: id, name: "общение", channel_type: "text", position: 0 },
-      { server_id: id, name: "Голосовая", channel_type: "voice", position: 1 }
+      { server_id: id, name: "общение", channel_type: "text", icon: "＃", position: 0 },
+      { server_id: id, name: "Голосовая", channel_type: "voice", icon: "🔊", position: 1 }
     ]);
     if (channelError) {
       setNotice("Сервер создан, ошибка создания каналов: " + channelError.message);
@@ -1117,12 +1117,12 @@ export default function App() {
           <div className="channel-group-title"><span>ЛИЧНЫЕ СООБЩЕНИЯ</span><MessageCircle size={14}/></div>
           {user && <div className="dm-search"><Search size={14}/><input value={dmSearch} onChange={event => setDmSearch(event.target.value)} placeholder="Найти пользователя"/></div>}
           {dmSearchResults.map(profile => <div className="dm-search-result" key={profile.id}><button className="dm-contact" onClick={() => {setSelectedDmUserId(profile.id);setSelectedChannelId("");setShowHome(false);setMobileMenu(false);}}>
-            <span className="dm-avatar">{(profile.display_name || profile.username || "U").slice(0,1).toUpperCase()}</span><span className="dm-contact-name">{profile.display_name || profile.username}</span>
+            <span className="dm-avatar">{(profile.display_name || profile.username || "U").slice(0,1).toUpperCase()}</span><span className="dm-contact-name">{profile.display_name || profile.username} {profile.is_verified&&<BadgeCheck className="verified-inline" size={13}/>}</span>
           </button><button className="friend-add" title="Добавить в друзья" onClick={()=>void addFriend(profile)}><UserPlus size={14}/></button></div>)}
           {friendRequests.map(request => <div className="friend-request" key={request.id}><span>{request.profile?.display_name || request.profile?.username || "Заявка в друзья"}</span><button onClick={()=>void acceptFriend(request.id)} title="Принять"><UserCheck size={14}/></button></div>)}
-          {friendRows.map(profile => <button key={"friend-"+profile.id} className="dm-contact" onClick={()=>{setSelectedDmUserId(profile.id);setSelectedChannelId("");setShowHome(false);}}><span className="dm-avatar">{(profile.display_name||profile.username).slice(0,1).toUpperCase()}</span><span className="dm-contact-name">{profile.display_name||profile.username} · друг</span></button>)}
+          {friendRows.map(profile => <button key={"friend-"+profile.id} className="dm-contact" onClick={()=>{setSelectedDmUserId(profile.id);setSelectedChannelId("");setShowHome(false);}}><span className="dm-avatar">{(profile.display_name||profile.username).slice(0,1).toUpperCase()}</span><span className="dm-contact-name">{profile.display_name||profile.username} {profile.is_verified&&<BadgeCheck className="verified-inline" size={13}/>} · друг</span></button>)}
           {dmContacts.map(profile => <button key={profile.id} className={selectedDmUserId === profile.id ? "dm-contact selected" : "dm-contact"} onClick={() => {setSelectedDmUserId(profile.id);setSelectedChannelId("");setShowHome(false);setMobileMenu(false);}}>
-            <span className="dm-avatar">{(profile.display_name || profile.username || "U").slice(0,1).toUpperCase()}</span><span className="dm-contact-name">{profile.display_name || profile.username}</span>
+            <span className="dm-avatar">{(profile.display_name || profile.username || "U").slice(0,1).toUpperCase()}</span><span className="dm-contact-name">{profile.display_name || profile.username} {profile.is_verified&&<BadgeCheck className="verified-inline" size={13}/>}</span>
           </button>)}
           {!dmContacts.length && !dmSearchResults.length && user && <p className="dm-empty">Найди пользователя, чтобы начать переписку.</p>}
         </section>
@@ -1185,7 +1185,7 @@ export default function App() {
             <div className="voice-participants">
               {voiceParticipants.map(person=><div className="voice-person" key={person.user_id}>
                 <div className={person.user_id===user?.id?"voice-person-avatar self":"voice-person-avatar"}>{person.avatar_url?<img src={person.avatar_url} alt=""/>:(person.name||"U").slice(0,1).toUpperCase()}</div>
-                <b>{person.name}{person.user_id===user?.id?" (ты)":""}</b>
+                <b>{person.name}{person.verified&&<BadgeCheck className="verified-inline" size={13}/ >}{person.user_id===user?.id?" (ты)":""}</b>
                 <span>{person.muted?<MicOff size={15}/>:<Mic size={15}/>}</span>
               </div>)}
               {!voiceParticipants.length && <div className="voice-empty">Пока никого нет. Стань первым участником!</div>}
