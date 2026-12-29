@@ -6,8 +6,8 @@ import {
 import { supabase } from "./lib/supabase";
 import type { Session } from "@supabase/supabase-js";
 
-type ServerRow = { id: string; name: string; description: string; owner_id: string };
-type ChannelRow = { id: string; server_id: string; name: string; channel_type: "text" | "voice"; topic: string };
+type ServerRow = { id: string; name: string; description: string; owner_id: string; icon_url?: string | null };
+type ChannelRow = { id: string; server_id: string; name: string; channel_type: "text" | "voice"; topic: string; icon?: string | null };
 type MessageRow = { id: string; channel_id: string; sender_id: string; content: string; created_at: string; edited_at: string | null };
 type MessageView = MessageRow & { author: string; verified?: boolean };
 type DirectMessageRow = { id: string; sender_id: string; recipient_id: string; content: string; created_at: string; read_at: string | null };
@@ -39,6 +39,15 @@ export default function App() {
   const [notice, setNotice] = useState("Подключаем NOVA…");
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
+  const [showChannelSettings, setShowChannelSettings] = useState(false);
+  const [showServerSettings, setShowServerSettings] = useState(false);
+  const [channelNameDraft, setChannelNameDraft] = useState("");
+  const [channelTopicDraft, setChannelTopicDraft] = useState("");
+  const [channelIconDraft, setChannelIconDraft] = useState("＃");
+  const [serverNameDraft, setServerNameDraft] = useState("");
+  const [serverDescriptionDraft, setServerDescriptionDraft] = useState("");
+  const [serverIconDraft, setServerIconDraft] = useState("🌐");
+  const [settingsBusy, setSettingsBusy] = useState(false);
   const [newServerName, setNewServerName] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
   const [search, setSearch] = useState("");
@@ -291,8 +300,8 @@ export default function App() {
       return;
     }
     const [{ data: serverRows, error: serverError }, { data: channelRows, error: channelError }] = await Promise.all([
-      supabase.from("servers").select("id,name,description,owner_id").in("id", ids).order("created_at"),
-      supabase.from("channels").select("id,server_id,name,channel_type,topic").in("server_id", ids).order("position")
+      supabase.from("servers").select("id,name,description,owner_id,icon_url").in("id", ids).order("created_at"),
+      supabase.from("channels").select("id,server_id,name,channel_type,topic,icon").in("server_id", ids).order("position")
     ]);
     if (serverError || channelError) {
       setNotice("Ошибка загрузки: " + (serverError?.message ?? channelError?.message));
@@ -939,6 +948,34 @@ export default function App() {
     setNotice(authMode === "register" ? "Аккаунт NOVA создан." : "Ты вошёл в NOVA.");
   }
 
+  async function saveChannelSettings(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user || !channel) return;
+    const name = channelNameDraft.trim();
+    if (!name) { setNotice("Название канала не может быть пустым."); return; }
+    setSettingsBusy(true);
+    const { error } = await supabase.from("channels").update({ name, topic: channelTopicDraft.trim(), icon: channelIconDraft }).eq("id", channel.id);
+    setSettingsBusy(false);
+    if (error) { setNotice("Не удалось сохранить канал: " + error.message); return; }
+    setChannels(current => current.map(item => item.id === channel.id ? { ...item, name, topic: channelTopicDraft.trim(), icon: channelIconDraft } : item));
+    setShowChannelSettings(false);
+    setNotice("Настройки канала сохранены в облаке.");
+  }
+
+  async function saveServerSettings(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user || !server) return;
+    const name = serverNameDraft.trim();
+    if (!name) { setNotice("Название сервера не может быть пустым."); return; }
+    setSettingsBusy(true);
+    const { error } = await supabase.from("servers").update({ name, description: serverDescriptionDraft.trim(), icon_url: serverIconDraft }).eq("id", server.id);
+    setSettingsBusy(false);
+    if (error) { setNotice("Не удалось сохранить сервер: " + error.message); return; }
+    setServers(current => current.map(item => item.id === server.id ? { ...item, name, description: serverDescriptionDraft.trim(), icon_url: serverIconDraft } : item));
+    setShowServerSettings(false);
+    setNotice("Настройки сервера сохранены в облаке.");
+  }
+
   async function createServer(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!user || !newServerName.trim()) return;
@@ -1056,8 +1093,8 @@ export default function App() {
       </aside>
 
       <aside className={mobileMenu ? "channel-sidebar mobile-open" : "channel-sidebar"}>
-        <button className="server-heading" onClick={() => setNotice(server ? "Сервер: " + server.name : "Создай свой сервер")}>
-          <span>{server?.name ?? "NOVA"}</span><ChevronDown size={16}/>
+        <button className="server-heading" onClick={() => { if (!server) return; setServerNameDraft(server.name); setServerDescriptionDraft(server.description || ""); setServerIconDraft(server.icon_url || "🌐"); setShowServerSettings(true); }}>
+          <span>{server?.icon_url || "🌐"}　{server?.name ?? "NOVA"}</span><Settings size={16}/>
         </button>
         <div className="sidebar-search"><Search size={15}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Найти канал"/></div>
         <div className="channel-scroll">
@@ -1065,14 +1102,14 @@ export default function App() {
           {textChannels.filter(item => item.name.toLowerCase().includes(search.toLowerCase())).map(item =>
             <button key={item.id} className={channel?.id === item.id ? "channel-item chosen" : "channel-item"}
               onClick={() => { setSelectedDmUserId(""); setSelectedChannelId(item.id); setShowHome(false); setMobileMenu(false); }}>
-              <Hash size={17}/><span>{item.name}</span>
+              <span className="channel-custom-icon">{item.icon || "＃"}</span><span>{item.name}</span><span className="channel-settings-trigger" role="button" title="Настройки канала" onClick={event => { event.stopPropagation(); setChannelNameDraft(item.name); setChannelTopicDraft(item.topic || ""); setChannelIconDraft(item.icon || "＃"); setSelectedChannelId(item.id); setShowChannelSettings(true); }}><Settings size={13}/></span>
             </button>
           )}
           <div className="channel-group-title voice-title">ГОЛОСОВЫЕ КАНАЛЫ</div>
           {voiceChannels.filter(item => item.name.toLowerCase().includes(search.toLowerCase())).map(item =>
             <button key={item.id} className={channel?.id === item.id ? "channel-item chosen" : "channel-item"}
               onClick={() => { setSelectedDmUserId(""); setSelectedChannelId(item.id); setShowHome(false); setMobileMenu(false); }}>
-              <Volume2 size={16}/><span>{item.name}</span>
+              <span className="channel-custom-icon">{item.icon || "🔊"}</span><span>{item.name}</span><span className="channel-settings-trigger" role="button" title="Настройки канала" onClick={event => { event.stopPropagation(); setChannelNameDraft(item.name); setChannelTopicDraft(item.topic || ""); setChannelIconDraft(item.icon || "🔊"); setSelectedChannelId(item.id); setShowChannelSettings(true); }}><Settings size={13}/></span>
             </button>
           )}
         </div>
@@ -1113,7 +1150,7 @@ export default function App() {
             <div className="home-section-head"><div><small>ТВОИ МЕСТА</small><h2>Сообщества</h2></div><button onClick={() => setShowCreate(true)}><Plus size={16}/> Создать</button></div>
             <div className="home-server-grid">
               {servers.map(item => <button className="home-server-card" key={item.id} onClick={() => { setSelectedServerId(item.id); setSelectedChannelId(channels.find(c => c.server_id === item.id && c.channel_type === "text")?.id || channels.find(c => c.server_id === item.id)?.id || ""); setShowHome(false); }}>
-                <span className="home-server-icon">{item.name.slice(0,1).toUpperCase()}</span><b>{item.name}</b><small>{channels.filter(c => c.server_id === item.id).length} каналов</small><span className="home-card-arrow">↗</span>
+                <span className="home-server-icon">{item.icon_url || item.name.slice(0,1).toUpperCase()}</span><b>{item.name}</b><small>{channels.filter(c => c.server_id === item.id).length} каналов</small><span className="home-card-arrow">↗</span>
               </button>)}
               {!servers.length && <div className="home-empty"><div>✦</div><b>Здесь будет твоё сообщество</b><span>Создай сервер или присоединись по приглашению.</span><button onClick={() => setShowCreate(true)}>Создать сервер</button></div>}
             </div>
@@ -1176,7 +1213,7 @@ export default function App() {
               : <div className="channel-welcome"><div className="welcome-hash"><Hash size={30}/></div><h1>Это канал #{channel?.name}</h1><p>Сообщения синхронизируются через облачную базу NOVA.</p></div>}
               {messages.map(message => <article className="message-row" key={message.id}>
                 <div className={message.sender_id === user?.id ? "message-avatar mine" : "message-avatar"}>{message.author.slice(0,1).toUpperCase()}</div>
-                <div className="message-content"><div className="message-heading"><b>{message.author} {message.sender_id!==user.id&&selectedDmProfile?.is_verified&&<BadgeCheck className="verified-inline" size={14}/>}</b><time>{new Date(message.created_at).toLocaleString("ru-RU", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" })}</time></div><p>{message.content}</p></div>
+                <div className="message-content"><div className="message-heading"><b>{message.author} {message.verified&&<BadgeCheck className="verified-inline" size={14}/>}</b><time>{new Date(message.created_at).toLocaleString("ru-RU", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" })}</time></div><p>{message.content}</p></div>
               </article>)}
               {loadingWorkspace && <p className="muted">Загружаем серверы…</p>}
             </div>
