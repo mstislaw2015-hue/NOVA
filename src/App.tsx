@@ -19,7 +19,7 @@ type VoiceRemote = { userId: string; stream: MediaStream };
 function ProfileAvatar({ profile, label, className = "" }: { profile?: Partial<ProfileRow> | null; label: string; className?: string }) {
   return <div className={`profile-avatar-frame frame-${profile?.profile_frame || "aurora"} ${className}`}>{profile?.avatar_url ? <img src={profile.avatar_url} alt={label} /> : <span>{label.slice(0,1).toUpperCase()}</span>}</div>;
 }
-type DirectMessageView = DirectMessageRow & { author: string };
+type DirectMessageView = DirectMessageRow & { author: string; verified?: boolean };
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -327,7 +327,7 @@ export default function App() {
     const senderIds = [...new Set(rows.map(row => row.sender_id))];
     const { data: profiles } = senderIds.length
       ? await supabase.from("profiles").select("id,username,display_name,is_verified").in("id", senderIds)
-      : { data: [] as { id: string; username: string; display_name: string }[] };
+      : { data: [] as ProfileRow[] };
     const profileMap = new Map((profiles ?? []).map(profile => [profile.id, profile]));
     setMessages(rows.map(row => {
       const sender = profileMap.get(row.sender_id);
@@ -363,7 +363,7 @@ export default function App() {
       return;
     }
     const { data: profiles, error: profileError } = await supabase.from("profiles")
-      .select("id,username,display_name,avatar_url,status").in("id", ids);
+      .select("id,username,display_name,avatar_url,status,is_verified").in("id", ids);
     if (profileError) {
       setNotice("Не удалось загрузить список собеседников: " + profileError.message);
       return;
@@ -384,7 +384,7 @@ export default function App() {
     let cancelled = false;
     const searchProfiles = async () => {
       const { data, error } = await supabase.from("profiles")
-        .select("id,username,display_name,avatar_url,status")
+        .select("id,username,display_name,avatar_url,status,is_verified")
         .or("username.ilike.%"+term+"%,display_name.ilike.%"+term+"%")
         .neq("id", user.id).limit(8);
       if (!cancelled) {
@@ -865,7 +865,8 @@ export default function App() {
     }
     setDmMessages(rows.map(row => ({
       ...row,
-      author: row.sender_id === user.id ? "Ты" : (selectedDmProfile?.display_name || selectedDmProfile?.username || "Пользователь")
+      author: row.sender_id === user.id ? "Ты" : (selectedDmProfile?.display_name || selectedDmProfile?.username || "Пользователь"),
+      verified: row.sender_id === user.id ? !!myProfile?.is_verified : !!selectedDmProfile?.is_verified
     })));
   }, [user, selectedDmProfile?.display_name, selectedDmProfile?.username]);
 
