@@ -868,7 +868,7 @@ export default function App() {
       author: row.sender_id === user.id ? "Ты" : (selectedDmProfile?.display_name || selectedDmProfile?.username || "Пользователь"),
       verified: row.sender_id === user.id ? !!myProfile?.is_verified : !!selectedDmProfile?.is_verified
     })));
-  }, [user, selectedDmProfile?.display_name, selectedDmProfile?.username]);
+  }, [user, selectedDmProfile?.display_name, selectedDmProfile?.username, selectedDmProfile?.is_verified, myProfile?.is_verified]);
 
   useEffect(() => {
     if (!selectedDmUserId || !user) { setDmMessages([]); return; }
