@@ -125,3 +125,15 @@
 @keyframes landing-twinkle{50%{opacity:1;transform:scale(1.8)}}
 @media(max-width:760px){.nova-landing{padding:0 22px}.landing-nav{height:70px}.landing-nav-caption{display:none}.landing-hero{grid-template-columns:1fr;min-height:0;padding:45px 0 10px}.landing-copy{padding:10px 0 0}.landing-copy h1{font-size:clamp(48px,12vw,70px);letter-spacing:-3px}.landing-copy>p{font-size:12px}.landing-visual{height:300px;grid-row:1}.landing-nova-core{width:100px;height:100px;font-size:65px;border-radius:32px}.orbit-a{width:190px;height:190px}.orbit-b{width:260px;height:140px}.orbit-c{width:300px;height:190px}.landing-glow{width:170px;height:170px}.chip-one{top:28px;right:3%}.chip-two{bottom:32px;right:0}.chip-three{bottom:27px;left:0}.landing-features{grid-template-columns:1fr;margin-top:18px}.landing-features article{min-height:78px}.landing-footer{margin-top:8px}}
 @media(prefers-reduced-motion:reduce){.nova-landing *, .nova-landing *:before,.nova-landing *:after{animation:none!important;transition:none!important}}
+
+
+/* Friends, invitations and attachments */
+.dm-search-result{display:flex;align-items:center;gap:3px}
+.dm-search-result .dm-contact{flex:1;min-width:0}
+.friend-add,.friend-request button{width:27px;height:27px;flex:0 0 27px;display:grid;place-items:center;border:1px solid #514875;background:#2c2940;color:#bcb0ff;border-radius:7px}
+.friend-add:hover,.friend-request button:hover{background:#5142a2;color:#fff}
+.friend-request{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 6px;color:#cfc8eb;font-size:10px;border:1px solid #ffffff12;border-radius:7px;margin:4px 0}
+.attach-button{width:26px;height:30px;display:grid;place-items:center;color:#85899e;cursor:pointer;flex:0 0 auto}
+.attach-button:hover{color:#c2b5ff}
+.attach-button input{display:none}
+@media(max-width:560px){.chat-top-actions button:nth-child(3){display:none}.dm-sidebar-section{max-height:34%}.nova-modal{max-height:90vh;overflow:auto}}
