@@ -352,3 +352,17 @@
 .voice-controls{max-width:900px}
 .voice-controls button{min-height:38px}
 @media(max-width:600px){.voice-local-preview{width:100%;max-width:420px}.voice-controls{gap:6px}.voice-controls button{padding:9px 10px;font-size:9px}}
+
+
+/* Separate channel/server settings */
+.channel-custom-icon{width:18px;min-width:18px;display:inline-grid;place-items:center;font-size:15px;line-height:1}
+.channel-item{position:relative;gap:9px}
+.channel-settings-trigger{margin-left:auto;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:7px;color:#aaa5c2;opacity:0;transition:opacity .15s,background .15s}
+.channel-item:hover .channel-settings-trigger,.channel-settings-trigger:focus{opacity:1}
+.channel-settings-trigger:hover{background:#ffffff18;color:#fff}
+.server-heading{justify-content:space-between}
+.settings-icon-label{font-size:12px;font-weight:700;color:#bcb7d0;margin:4px 0 8px}
+.settings-icon-picker{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-bottom:16px}
+.settings-icon-choice{height:42px;border:1px solid #ffffff16;border-radius:11px;background:#ffffff08;color:white;font-size:21px;display:grid;place-items:center}
+.settings-icon-choice:hover,.settings-icon-choice.selected{border-color:#9b83ff;background:#8066ff24;box-shadow:0 0 0 2px #8066ff22}
+@media(max-width:520px){.settings-icon-picker{grid-template-columns:repeat(4,minmax(0,1fr))}.channel-settings-trigger{opacity:1}}
